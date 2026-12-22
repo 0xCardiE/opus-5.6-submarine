@@ -1,0 +1,30 @@
+[
+ {
+  "name": "Real-time Realistic Ocean Lighting using Seamless Transitions from Geometry to BRDF (lecture slides on the paper)",
+  "author": "Eric Bruneton, Fabrice Neyret, Nicolas Holzschuch",
+  "url": "https://cgg.mff.cuni.cz/~jaroslav/teaching/2012-npgr031/prezentace/Realtime Realistic Ocean Lighting.pdf",
+  "license": "unknown",
+  "usedFor": "Slope-variance filtering, Gaussian-slope sun glitter and mean Fresnel in the sea shader"
+ },
+ {
+  "name": "Real-time Animation and Rendering of Ocean Whitecaps",
+  "author": "Jonathan Dupuy, Eric Bruneton",
+  "url": "https://liris.cnrs.fr/Documents/Liris-5812.pdf",
+  "license": "unknown",
+  "usedFor": "Idea of whitecap coverage from the wave jacobian against a threshold, softened by its unresolved variance"
+ },
+ {
+  "name": "GodotOceanWaves",
+  "author": "2Retr0",
+  "url": "https://github.com/2Retr0/GodotOceanWaves",
+  "license": "MIT",
+  "usedFor": "Roughness-aware Fresnel formula, layered wave cascades, crest scattering tint"
+ },
+ {
+  "name": "three.js Reflector",
+  "author": "three.js authors",
+  "url": "https://github.com/mrdoob/three.js/blob/master/examples/jsm/objects/Reflector.js",
+  "license": "MIT",
+  "usedFor": "Mirror camera and oblique clip plane for ship reflections"
+ }
+]

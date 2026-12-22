@@ -1,0 +1,4 @@
+[
+  { "name": "Value noise derivatives (erosion-style terrain fbm)", "author": "Inigo Quilez", "url": "https://iquilezles.org/articles/morenoise/", "license": "unknown", "usedFor": "Slope-damped fbm for the hills of Orkney and Namkwan (src/world/terrain.js)" },
+  { "name": "Biplanar mapping", "author": "Inigo Quilez", "url": "https://iquilezles.org/articles/biplanar/", "license": "unknown", "usedFor": "Two-plane noise projection on rocks, moor, buildings and boats (src/world/landscape/shading.js)" }
+]

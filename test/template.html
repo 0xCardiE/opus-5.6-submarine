@@ -1,0 +1,10 @@
+<!doctype html><meta charset="utf-8"><title>bench</title>
+<script type="importmap">{"imports":{"three":"../vendor/three.module.js","three/utils":"../vendor/BufferGeometryUtils.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { bench } from './harness.js';
+bench(async ({ scene, env }) => {
+  const { applyEnv } = await import('../src/core/env.js');
+  const m = new THREE.Mesh(new THREE.BoxGeometry(16, 20, 100), applyEnv(new THREE.MeshStandardMaterial({ color: 0x777f85, roughness: .6 }), env)); scene.add(m);
+}, { cam: [120, 40, 150] });
+</script>

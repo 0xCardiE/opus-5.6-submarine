@@ -1,0 +1,240 @@
+// Explosions, water columns, smoke, fire, tracers, searchlights, star shells, sinking. Listens on ctx.bus, reads world.
+// Water column staging (spray dome, then plume, then fall-back surge) after Glasstone & Dolan ch. II, https://abomb1.org/nukeffct/enw77b2.html, scaled to 300 kg charges.
+import * as THREE from 'three';
+import { SHIP_TYPES } from '../core/shipdata.js';
+import { SUB } from '../core/constants.js';
+import { clamp, headingVec, worldToLocal } from '../core/math.js';
+import { bakeFlipbooks } from './bake.js';
+import { Particles, K, MAX_FIRES } from './particles.js';
+import { Decals, Beams, D } from './surface.js';
+import { Props } from './props.js';
+import { P } from './presets.js';
+const R = Math.random, rr = (a, b) => a + (b - a) * R(), TAU = Math.PI * 2, G = 9.81;
+
+export function createEffects(ctx) {
+  const { env, waves, bus, scene } = ctx, group = new THREE.Group(); group.name = 'effects';
+  const atlas = bakeFlipbooks(ctx.renderer, ctx.quality), uFireP = { value: Array.from({ length: MAX_FIRES }, () => new THREE.Vector4()) }, uFireC = { value: Array.from({ length: MAX_FIRES }, () => new THREE.Vector3()) };
+  const max = { high: 6000, medium: 4000, low: 2200 }[ctx.quality] || 6000;
+  const ps = new Particles(ctx, atlas, max, { uFireP, uFireC }), dec = new Decals(ctx), beams = new Beams(ctx), props = new Props(ctx);
+  group.add(dec.mesh, ps.mesh, beams.mesh, props.group);
+  const lamps = [0, 1, 2].map(() => { const l = new THREE.PointLight(0xffffff, 0, 900, 2); group.add(l); return l; });
+  let models = null, time = 0, world = null, windX = 0, windZ = 0, emis = 1;
+  const cam = ctx.camera, v = new THREE.Vector3(), v2 = new THREE.Vector3(), camP = new THREE.Vector3();
+  const load = () => (ps.n > max * 0.85 ? 0.35 : ps.n > max * 0.65 ? 0.65 : 1) * clamp(6 / (ps.cover + 0.01), 0.45, 1); // pool use and overdraw (in screens)
+
+  // ---------- light sources collected every frame ----------
+  const srcs = Array.from({ length: 40 }, () => ({ x: 0, y: 0, z: 0, r: 0, g: 0, b: 0, I: 0, rad: 0, w: 0 })); let nSrc = 0;
+  const light = (x, y, z, r, g, b, I, rad) => { if (nSrc >= srcs.length || I <= 0) return; const s = srcs[nSrc++], d = Math.hypot(x - camP.x, y - camP.y, z - camP.z); s.x = x; s.y = y; s.z = z; s.r = r; s.g = g; s.b = b; s.I = I; s.rad = rad; s.w = I * rad * rad / (d * d + rad * rad * 4); };
+  const flashes = Array.from({ length: 16 }, () => ({ t: 9, life: 1, x: 0, y: 0, z: 0, I: 0, rad: 0, r: 1, g: 0.6, b: 0.3 })); let fi = 0;
+  const flash = (x, y, z, I, rad, life, r = 1, g = 0.62, b = 0.32) => Object.assign(flashes[fi = (fi + 1) % 16], { t: 0, life, x, y, z, I, rad, r, g, b });
+  const flick = (s) => 0.78 + 0.22 * Math.sin(time * 11 + s) * Math.sin(time * 17.3 + s * 2.1) + 0.12 * Math.sin(time * 4.1 + s * 3);
+
+  // ---------- water ----------
+  /** Ballistic column: every jet is a stack of sprites that share a launch ray with speeds f*v, so the stack stretches, tops out and falls by itself. */
+  function column(x, z, height, radius, { jets = 24, stack = 6, dirty = 0, lean = 0, nx = 0, nz = 0, mist = 1, delay = 0, y0 = 0 } = {}) {
+    const q = load(), v0 = Math.sqrt(2 * G * height) * 1.13; jets = Math.max(5, Math.round(jets * q));
+    for (let j = 0; j < jets; j++) {
+      const u = (j + 0.5) / jets, an = j * 2.39996 + rr(-0.3, 0.3), rad = Math.sqrt(u), side = Math.pow(1 - rad * 0.86, 0.75) * rr(0.82, 1.06), tilt = 0.03 + rad * rad * 0.30 * rr(0.6, 1.3), v1 = v0 * Math.max(0.24, side);
+      const dx = Math.cos(an) * tilt + nx * lean, dz = Math.sin(an) * tilt + nz * lean, px = x + Math.cos(an) * rad * radius * 0.7, pz = z + Math.sin(an) * rad * radius * 0.7, dl = delay + rad * 0.12;
+      for (let k = 0; k < stack; k++) {
+        const f = 0.10 + 0.90 * (k + rr(0.2, 0.8)) / stack, vy = v1 * f, sc = height / 70 * (1.25 - 0.45 * f), d = dirty > 0 && R() < dirty * (1.2 - f);
+        const i = ps.spawn(d ? P.jetDirty : P.jet, px, y0, pz, dx * vy, vy, dz * vy, sc * rr(0.8, 1.25), dl);
+        ps.life[i] = 2 * vy / G + 0.6 + height * 0.006; ps.axis(i, dx + rr(-0.05, 0.05), 1, dz + rr(-0.05, 0.05), v1 / stack * 0.85); ps.normal(i, Math.cos(an) * rad, 0.15, Math.sin(an) * rad);
+      }
+    }
+    for (let j = 0; j < jets * 2; j++) { // broken water around the fingers hides their outline
+      const an = R() * TAU, rad = Math.sqrt(R()) * 1.05, f = rr(0.1, 1.0), vy = v0 * f * Math.max(0.22, Math.pow(Math.max(0, 1 - rad * 0.8), 0.75)), t = 0.04 + rad * rad * 0.28, dx = Math.cos(an) * t + nx * lean, dz = Math.sin(an) * t + nz * lean;
+      const i = ps.spawn(P.veil, x + Math.cos(an) * rad * radius, y0, z + Math.sin(an) * rad * radius, dx * vy, vy * 1.05, dz * vy, height / 70 * rr(0.8, 1.5), delay); ps.life[i] = 2 * vy / G + 1.4; ps.axis(i, dx, 1, dz, vy * 0.16); ps.normal(i, Math.cos(an) * rad, 0.2, Math.sin(an) * rad); }
+    const nm = Math.round(height * 0.75 * mist * q), s = height / 70;
+    for (let j = 0; j < nm; j++) { // fine spray shed on the way up and left hanging, then drifting down
+      const an = R() * TAU, f = rr(0.12, 0.98), h = height * f * rr(0.7, 1), r = radius * rr(0.2, 1.3) * (0.7 + f * 0.7); const i = ps.spawn(P.mist, x + Math.cos(an) * r + nx * lean * h, h, z + Math.sin(an) * r + nz * lean * h, Math.cos(an) * 2, rr(1, 5) * s, Math.sin(an) * 2, (s * 0.8 + 0.12) * rr(0.7, 1.5), delay + Math.sqrt(2 * height / G) * (1 - Math.sqrt(1 - f)) + 0.35 + R());
+      ps.life[i] *= 0.45 + 0.55 * Math.min(1, s * 1.6); ps.normal(i, Math.cos(an) * 0.7, 0.2, Math.sin(an) * 0.7);
+    }
+    const ns = Math.round(height * 0.9 * mist * q); // the collapse throws a low surge outwards
+    for (let j = 0; j < ns; j++) { const an = R() * TAU, sp = rr(5, 13) * Math.sqrt(s), late = R() < 0.65 ? rr(0.95, 1.7) * v0 / G : rr(0.05, 0.4); const i = ps.spawn(P.surge, x + Math.cos(an) * radius * 0.9, 1.2 * s, z + Math.sin(an) * radius * 0.9, Math.cos(an) * sp, rr(0.3, 1.6), Math.sin(an) * sp, s * rr(0.6, 1.1), delay + late); ps.life[i] *= 0.4 + 0.6 * Math.min(1, s * 1.5); }
+    dec.add(D.FOAM, x, z, radius * 0.8, radius * 2.6 + height * 0.35, 14 + height * 0.5, 0.95, { delay: delay + 0.05, pow: 0.35 });
+  }
+  function shellSplash(x, z, kind) {
+    if (kind === 'mg') { for (let k = 0; k < 3; k++) { const vy = rr(3, 7), i = ps.spawn(P.splashlet, x + rr(-0.2, 0.2), 0, z + rr(-0.2, 0.2), rr(-0.4, 0.4), vy, rr(-0.4, 0.4), rr(0.6, 1)); ps.life[i] = 1.2; ps.axis(i, rr(-0.1, 0.1), 1, rr(-0.1, 0.1), 2); } return; }
+    const h = (kind === 'main' ? 26 : 16) * rr(0.85, 1.2); column(x, z, h, h * 0.085, { jets: 9, stack: 5, mist: 0.6 });
+    for (let k = 0; k < 8; k++) { const a = R() * TAU, vy = rr(4, 9), i = ps.spawn(P.splashlet, x, 0, z, Math.cos(a) * vy * 0.7, vy, Math.sin(a) * vy * 0.7, rr(1.2, 2.2)); ps.axis(i, Math.cos(a) * 0.7, 1, Math.sin(a) * 0.7, 2.5); }
+  }
+  function sparks(x, y, z, n, sp, nx = 0, nz = 0, up = 0.5, sc = 1) { n = Math.round(n * load()); for (let k = 0; k < n; k++) { const a = R() * TAU, e = rr(-0.2, 1.2), s = sp * rr(0.3, 1); ps.spawn(P.spark, x, y, z, (Math.cos(a) * Math.cos(e) + nx) * s, (Math.sin(e) + up) * s, (Math.sin(a) * Math.cos(e) + nz) * s, rr(0.7, 1.6) * sc); } }
+
+  // ---------- timed emitters (smoke that keeps rising after a hit) ----------
+  const ems = Array.from({ length: 14 }, () => ({ on: false }));
+  const emitter = (o) => { const e = ems.find((q) => !q.on) || ems[0]; Object.assign(e, { t: 0, acc: 0, ship: null, right: 0, up: 0, fwd: 0, x: 0, y: 0, z: 0, p: P.black, rate: 5, rateEnd: 1, vy: 6, scale: 1, spread: 3, life: 20, delay: 0, cool: 0.9, heat: 0, ...o, on: true }); return e; };
+
+  // ---------- ship geometry ----------
+  const rec = new Map(), dims = (s) => SHIP_TYPES[s.type] || SHIP_TYPES.cargo;
+  const recOf = (s) => { let r = rec.get(s.id); if (!r) { r = { fun: 0, fire: 0, smoke: 0, bow: 0, foam: 0, steam: 0, oil: 0, oilAcc: 0, seed: (rec.size * 7.31) % 50, pose: { y: 0, pitch: 0, roll: 0 }, m: new THREE.Matrix4() }; rec.set(s.id, r); } return r; };
+  const e_ = new THREE.Euler(0, 0, 0, 'YXZ'), q_ = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1);
+  const poseShip = (s, r) => { // waves + sink attitude; the real model matrix wins when it is known
+    const g = models?.get?.(s.id)?.group; if (g) { g.updateWorldMatrix(true, false); r.m.copy(g.matrixWorld); return; }
+    const p = waves.hullPose(s.x, s.z, s.heading, s.length || dims(s).length, s.beam || dims(s).beam), k = s.sink; e_.set(p.pitch + (k?.trim || 0), -s.heading, -(p.roll + (k?.list || 0))); r.m.compose(v.set(s.x, p.y + (k?.y || 0), s.z), q_.setFromEuler(e_), one); };
+  const at = (r, right, up, fwd, out) => out.set(right, up, -fwd).applyMatrix4(r.m);
+  const nearShip = (x, z, reach = 40) => { let b = null, bd = 1e9; for (const s of world?.ships || []) { const d = Math.hypot(s.x - x, s.z - z) - (s.length || 100) * 0.5; if (d < reach && d < bd) { bd = d; b = s; } } return b; };
+
+  // ---------- events ----------
+  function torpedoHit({ pos, ship }) {
+    let nx = 0, nz = 0, x = pos.x, z = pos.z; ship = ship || nearShip(x, z);
+    if (ship) { const l = worldToLocal(ship, x, z), s = l.right >= 0 ? 1 : -1, c = Math.cos(ship.heading), sn = Math.sin(ship.heading); nx = c * s; nz = sn * s; const push = Math.max(0, (ship.beam || dims(ship).beam) * 0.5 + 3.5 - Math.abs(l.right)); x += nx * push; z += nz * push;
+      emitter({ ship, right: l.right * 0.7, up: dims(ship).freeboard, fwd: l.fwd, rate: 7, rateEnd: 1.2, life: 32, delay: 1.1, vy: 11, scale: 1.0, spread: 4, heat: 0.9, cool: 1.6 }); }
+    const y = 0; ps.spawn(P.flash, x, y + 5, z, 0, 0, 0, 30); { const i = ps.spawn(P.flash, x + nx * 2, y + 3, z + nz * 2, 0, 12, 0, 13); ps.heat[i] = 16; }
+    for (let k = 0; k < 9; k++) { const a = R() * TAU, i = ps.spawn(P.ball, x, 2, z, Math.cos(a) * 9 + nx * 6, rr(8, 26), Math.sin(a) * 9 + nz * 6, rr(0.4, 0.62)); ps.life[i] = rr(0.9, 1.6); ps.cool[i] = 2.6; }
+    flash(x + nx * 6, 9, z + nz * 6, 60, 60, 0.7); column(x, z, rr(70, 84), 11, { jets: 40, stack: 7, dirty: 0.3, lean: 0.10, nx, nz });
+    dec.add(D.RING, x, z, 6, 230, 2.6, 0.55, { pow: 0.7, width: 0.06 });
+    for (let k = 0; k < 26; k++) { const a = R() * TAU, vy = rr(14, 40); props.fling(x, 3, z, Math.cos(a) * rr(2, 12) + nx * 5, vy, Math.sin(a) * rr(2, 12) + nz * 5, rr(0.5, 2.2), k % 3 ? 14 : 200, { float: k % 3 === 0 }); }
+    sparks(x, 5, z, 26, 34, nx * 0.4, nz * 0.4, 0.7);
+  }
+  function shipExplosion({ ship, pos, size = 1 }) {
+    const S = clamp(size > 6 ? size / 40 : size, 0.5, 2), x = pos.x, y = Math.max(4, pos.y || 0), z = pos.z, q = load();
+    { let i = ps.spawn(P.flash, x, y + 12 * S, z, 0, 0, 0, 105 * S); ps.life[i] = 0.4; ps.cool[i] = 5; i = ps.spawn(P.flash, x, y + 8 * S, z, 0, 0, 0, 46 * S); ps.life[i] = 0.5; ps.heat[i] = 22; ps.cool[i] = 5; }
+    flash(x, y + 26 * S, z, 42 * S, 130 * S, 3.6, 1, 0.5, 0.2);
+    for (let k = 0; k < 46 * q; k++) { const a = R() * TAU, e = Math.asin(R()), sp = rr(12, 44) * S, i = ps.spawn(P.ball, x + rr(-6, 6), y, z + rr(-6, 6), Math.cos(a) * Math.cos(e) * sp, Math.sin(e) * sp * 1.35 + 6, Math.sin(a) * Math.cos(e) * sp, S * rr(0.7, 1.15)); ps.heat[i] *= rr(0.8, 1.15); ps.normal(i, Math.cos(a) * Math.cos(e) * 0.8, Math.sin(e) * 0.8, Math.sin(a) * Math.cos(e) * 0.8); }
+    for (let k = 0; k < 44 * q; k++) { // rising cap: a vortex ring reads as a rolling mushroom
+      const a = k * 2.4, ring = 0.35 + 0.65 * R(), i = ps.spawn(P.black, x, y + 6, z, Math.cos(a) * 15 * ring * S, rr(24, 34) * S * (1.15 - ring * 0.35), Math.sin(a) * 15 * ring * S, S * rr(0.85, 1.2), 0.15 + R() * 0.7); ps.drag[i] = 0.42; ps.buoy[i] = 5; ps.heat[i] = 1.35; ps.cool[i] = 0.55; ps.life[i] = rr(26, 40); ps.normal(i, Math.cos(a) * ring, 0.35, Math.sin(a) * ring); }
+    emitter({ ship: ship || null, x, y, z, right: 0, up: y, fwd: ship ? worldToLocal(ship, x, z).fwd : 0, rate: 12, rateEnd: 2, life: 45, delay: 0.5, vy: 20 * S, scale: 1.25 * S, spread: 7, heat: 1.5, cool: 0.8 });
+    for (let k = 0; k < 40; k++) { const a = R() * TAU, vy = rr(18, 58) * S, h = rr(6, 34) * S; props.fling(x, y + 4, z, Math.cos(a) * h, vy, Math.sin(a) * h, rr(0.6, 3), k % 4 ? 16 : 240, { float: k % 4 === 0, burn: k % 5 < 2 ? 1 : 0 }); }
+    sparks(x, y + 6, z, 130, 62 * S, 0, 0, 0.6);
+    dec.add(D.RING, x, z, 14, 620 * S, 3.6, 0.8, { pow: 0.8, width: 0.045 }); dec.add(D.FOAM, x, z, 20, 95 * S, 40, 0.7, { delay: 0.2 });
+    for (let k = 0; k < 90 * q; k++) { const a = R() * TAU, i = ps.spawn(P.surge, x + Math.cos(a) * 14, 1.5, z + Math.sin(a) * 14, Math.cos(a) * rr(30, 50) * S, 0.3, Math.sin(a) * rr(30, 50) * S, S * rr(0.3, 0.8), 0.1); ps.a[i] = 0.16; ps.axis(i, -Math.sin(a), 0, Math.cos(a), 9); }
+  }
+  function depthBlast({ pos }) {
+    const depth = Math.max(0, -pos.y), x = pos.x, z = pos.z, k = clamp(1.25 - depth / 130, 0.12, 1.05), hY = waves.heightAt(x, z);
+    { let i = ps.spawn(P.uflash, x, pos.y, z, 0, 0, 0, 1); for (let j = 0; j < 26; j++) { const a = R() * TAU, e = rr(-1.2, 1.4); i = ps.spawn(P.bubbles, x, pos.y, z, Math.cos(a) * Math.cos(e) * 9, Math.sin(e) * 9 + 2, Math.sin(a) * Math.cos(e) * 9, rr(0.6, 1.4)); if (j % 3 === 0) ps.y[i] += rr(0, depth * 0.8); } }
+    dec.add(D.RING, x, z, 4, 55 * k + 20, 0.8, 0.6 * k, { pow: 0.8, width: 0.35 }); dec.add(D.FOAM, x, z, 10 * k + 4, 34 * k + 12, 32, 0.95, { delay: 0.08, pow: 0.3 });
+    if (k > 0.2) for (let j = 0; j < 46 * load(); j++) { // spray dome: the whole surface jumps, fastest in the middle
+      const u = Math.sqrt((j + 0.5) / 46), a = j * 2.4, r = u * 17 * k, vy = (1 - u * u) * 15 * k + 2.5, i = ps.spawn(P.jet, x + Math.cos(a) * r, hY - 0.4, z + Math.sin(a) * r, Math.cos(a) * u * 3.5, vy, Math.sin(a) * u * 3.5, (0.75 + 0.5 * (1 - u)) * k); ps.life[i] = 2 * vy / G + 1; ps.axis(i, Math.cos(a) * u * 0.6, 1, Math.sin(a) * u * 0.6, vy * 0.35); ps.normal(i, Math.cos(a) * u, 0.5, Math.sin(a) * u); const m = ps.spawn(P.veil, x + Math.cos(a) * r * 1.05, hY, z + Math.sin(a) * r * 1.05, Math.cos(a) * u * 4, vy * rr(0.7, 1.1), Math.sin(a) * u * 4, k * rr(0.8, 1.4)); ps.life[m] = 2 * vy / G + 1.2; ps.normal(m, Math.cos(a) * u, 0.4, Math.sin(a) * u); }
+    if (k > 0.35) { const h = 34 * k * rr(0.85, 1.15), dl = 0.45 + depth * 0.012; column(x, z, h, 5.5 * k, { jets: 20, stack: 6, dirty: 0.22, delay: dl, mist: 1.1 });
+      for (let j = 0; j < 9; j++) { const a = j / 9 * TAU + R(), vy = h * rr(0.35, 0.6), i = ps.spawn(P.jet, x, 0, z, Math.cos(a) * vy * 0.6, vy, Math.sin(a) * vy * 0.6, k * 0.5, dl); ps.life[i] = 2 * vy / G + 0.8; ps.axis(i, Math.cos(a) * 0.6, 1, Math.sin(a) * 0.6, vy * 0.2); ps.a[i] = 0.6; ps.fo[i] = 0.1; } }
+    flash(x, 2, z, 1.5 * k, 16, 0.12, 0.6, 0.85, 1);
+  }
+  function gunFired({ pos, dir, owner, kind }) {
+    const dd = Math.hypot(pos.x - camP.x, pos.y - camP.y, pos.z - camP.z), near = dd < 25, dx = dir.x, dy = dir.y, dz = dir.z;
+    if (kind === 'mg') { const i = ps.spawn(P.flash, pos.x, pos.y, pos.z, 0, 0, 0, 0.8); ps.life[i] = 0.05; ps.heat[i] = 3; return; }
+    const S = kind === 'main' ? 1.5 : 1;
+    if (near) { // first person: short bright tongue well ahead of the eye, thin smoke that blows clear
+      for (let k = 0; k < 4; k++) { const d = 0.4 + k * 0.75, i = ps.spawn(P.flash, pos.x + dx * d, pos.y + dy * d, pos.z + dz * d, dx * 14, dy * 14, dz * 14, 1.25 - k * 0.15); ps.life[i] = 0.085; ps.heat[i] = 3.2 - k * 0.5; ps.cool[i] = 14; }
+      for (let k = 0; k < 6; k++) { const i = ps.spawn(P.flame, pos.x + dx * (0.8 + k * 0.35), pos.y + dy * 0.8, pos.z + dz * (0.8 + k * 0.35), dx * 20, dy * 20, dz * 20, 0.36); ps.life[i] = 0.1; ps.fi[i] = 0; ps.heat[i] = 1.1; ps.axis(i, dx + rr(-0.13, 0.13), dy + rr(-0.1, 0.16), dz + rr(-0.13, 0.13), 9); ps.soft[i] = 0.01; }
+      for (let k = 0; k < 20; k++) { const s = rr(6, 42), i = ps.spawn(P.cordite, pos.x + dx * 0.8, pos.y + dy * 0.8, pos.z + dz * 0.8, dx * s + rr(-2, 2), dy * s + rr(-1.4, 2), dz * s + rr(-2, 2), rr(0.6, 1.1)); }
+      ringPuff(P.cordite, pos, dir, 14, 7, 11, 0.55); sparks(pos.x + dx, pos.y, pos.z + dz, 14, 20, dx * 2.2, dz * 2.2, 0.05, 0.22); flash(pos.x + dx * 3, pos.y + 1.2, pos.z + dz * 3, 5, 8, 0.12);
+      for (let k = 0; k < 8; k++) { const d = rr(3, 9), i = ps.spawn(P.spray, pos.x + dx * d + rr(-2, 2), 0.4, pos.z + dz * d + rr(-2, 2), dx * 3, 1, dz * 3, 0.8, 0.05); ps.a[i] = 0.18; }
+      return;
+    }
+    let i = ps.spawn(P.flash, pos.x + dx * 2, pos.y, pos.z + dz * 2, 0, 0, 0, 9 * S); ps.heat[i] = 8; i = ps.spawn(P.flash, pos.x + dx * 3, pos.y, pos.z + dz * 3, dx * 20, 0, dz * 20, 3 * S); ps.heat[i] = 22;
+    for (let k = 0; k < 12; k++) { const s = rr(6, 38) * S; ps.spawn(P.corditeFar, pos.x + dx * 2, pos.y + dy * 2, pos.z + dz * 2, dx * s + rr(-2, 2), dy * s + rr(-1, 2), dz * s + rr(-2, 2), S * rr(0.6, 1.1)); }
+    ringPuff(P.corditeFar, pos, dir, 8, 6, 12, 0.5 * S); flash(pos.x + dx * 4, pos.y + 1, pos.z + dz * 4, 14 * S, 20, 0.14);
+  }
+  function ringPuff(p, pos, dir, n, out, fwd, sc) { v.set(dir.x, dir.y, dir.z).normalize(); v2.set(-v.z, 0, v.x).normalize(); const ux = v.y * v2.z, uy = v.z * v2.x - v.x * v2.z, uz = -v.y * v2.x; for (let k = 0; k < n; k++) { const a = k / n * TAU, c = Math.cos(a) * out, s = Math.sin(a) * out; const i = ps.spawn(p, pos.x + v.x, pos.y + v.y, pos.z + v.z, v2.x * c + ux * s + v.x * fwd, Math.abs(uy) * s + v.y * fwd, v2.z * c + uz * s + v.z * fwd, sc); ps.a[i] *= 0.7; } }
+  function shellHit({ pos, ship, kind }) {
+    const S = kind === 'mg' ? 0.15 : kind === 'main' ? 1.25 : 1, { x, y, z } = pos; let i = ps.spawn(P.flash, x, y, z, 0, 0, 0, 9 * S); ps.heat[i] = 9; sparks(x, y, z, kind === 'mg' ? 5 : 42, kind === 'mg' ? 9 : 24); if (kind === 'mg') return;
+    const n = ship || nearShip(x, z); let nx = 0, nz = 0; if (n) { const l = worldToLocal(n, x, z), s = l.right >= 0 ? 1 : -1; nx = Math.cos(n.heading) * s; nz = Math.sin(n.heading) * s; }
+    for (let k = 0; k < 9; k++) { const a = R() * TAU; i = ps.spawn(P.ball, x, y, z, Math.cos(a) * 5 + nx * 7, rr(1, 10), Math.sin(a) * 5 + nz * 7, S * rr(0.13, 0.26)); ps.life[i] = rr(0.7, 1.5); ps.cool[i] = 2.2; }
+    for (let k = 0; k < 12; k++) { const a = R() * TAU; ps.spawn(P.shellSmoke, x, y, z, Math.cos(a) * 4 + nx * 4, rr(1, 6), Math.sin(a) * 4 + nz * 4, S * rr(0.8, 1.3), R() * 0.25); }
+    for (let k = 0; k < 8; k++) { const a = R() * TAU; props.fling(x, y, z, Math.cos(a) * 8 + nx * 9, rr(5, 17), Math.sin(a) * 8 + nz * 9, rr(0.3, 1), 9); }
+    flash(x + nx * 4, y + 2, z + nz * 4, 16 * S, 22, 0.35);
+  }
+  function wreck(ship, boats) { const d = dims(ship), L = ship.length || d.length; if (boats && ship.type !== 'patrol') { const n = Math.min(6, Math.round(L / 32)); for (let k = 0; k < n; k++) { const s = k % 2 ? 1 : -1, f = rr(-0.35, 0.35) * L, c = Math.cos(ship.heading), sn = Math.sin(ship.heading), o = s * (d.beam * 0.5 + 9 + k * 3); props.raft(ship.x + c * o + sn * f, ship.z + sn * o - c * f, ship.heading + s * rr(0.8, 2), 0.9, 420); } }
+    for (let k = 0; k < 34; k++) { const f = rr(-0.5, 0.5) * L, o = rr(-1, 1) * (d.beam * 0.5 + 12), c = Math.cos(ship.heading), sn = Math.sin(ship.heading), b = props.fling(ship.x + c * o + sn * f, 0, ship.z + sn * o - c * f, 0, 0, 0, rr(0.6, 2.6), rr(150, 400), { float: true, wet: true }); b.rx = 0; b.rz = 0; } }
+  const offs = Object.entries({
+    torpedoHit, shipExplosion, depthChargeExplode: depthBlast, gunFired, shellHit,
+    torpedoDud: ({ pos }) => { shellSplash(pos.x, pos.z, 'mg'); }, torpedoExpired: ({ pos }) => { dec.add(D.FOAM, pos.x, pos.z, 1, 5, 8, 0.5); },
+    shellSplash: ({ pos, kind }) => shellSplash(pos.x, pos.z, kind),
+    depthChargeSplash: ({ pos }) => { column(pos.x, pos.z, rr(5, 8), 0.8, { jets: 7, stack: 3, mist: 0.8 }); },
+    depthChargeThrown: ({ pos }) => { const i = ps.spawn(P.flash, pos.x, pos.y, pos.z, 0, 0, 0, 3); ps.heat[i] = 3; for (let k = 0; k < 7; k++) ps.spawn(P.shellSmoke, pos.x, pos.y, pos.z, rr(-3, 3), rr(2, 9), rr(-3, 3), 0.55); },
+    shipBreakup: ({ ship, pos }) => { column(pos.x, pos.z, 28, 9, { jets: 16, stack: 5, dirty: 0.4 }); for (let k = 0; k < 26; k++) ps.spawn(P.steam, pos.x + rr(-9, 9), 3, pos.z + rr(-9, 9), rr(-5, 5), rr(4, 16), rr(-5, 5), rr(0.8, 1.5), R() * 2); emitter({ ship, up: 3, fwd: ship ? worldToLocal(ship, pos.x, pos.z).fwd : 0, x: pos.x, z: pos.z, rate: 7, life: 25, vy: 9, scale: 1, heat: 1.1 }); },
+    shipSinking: ({ ship }) => wreck(ship, true),
+    shipSunk: ({ ship }) => { const L = ship.length || 100; for (let k = 0; k < 4; k++) { const f = rr(-0.3, 0.3) * L, h = headingVec(ship.heading); column(ship.x + h.x * f, ship.z + h.z * f, rr(7, 14), 6, { jets: 10, stack: 3, dirty: 0.4, delay: k * 1.3 }); } dec.add(D.FOAM, ship.x, ship.z, L * 0.25, L * 0.55, 90, 0.9, { fadeIn: 0.02 }); dec.add(D.OIL, ship.x, ship.z, L * 0.3, L * 1.3, 420, 0.8, { fadeIn: 0.05 }); for (let k = 0; k < 46; k++) ps.spawn(P.steam, ship.x + rr(-0.3, 0.3) * L, 1, ship.z + rr(-0.3, 0.3) * L, rr(-2, 2), rr(3, 9), rr(-2, 2), 1.1, R() * 5); wreck(ship, false); },
+    playerDestroyed: () => { const p = world?.player; if (p) { column(p.x, p.z, 45, 9, { jets: 24, dirty: 0.3 }); for (let k = 0; k < 30; k++) ps.spawn(P.bubbles, p.x + rr(-15, 15), -p.depth, p.z + rr(-15, 15), rr(-3, 3), rr(1, 5), rr(-3, 3), 1.5, R() * 4); } },
+    blowBallast: () => { const p = world?.player; if (!p || p.depth > 9) return; const h = headingVec(p.heading); for (let k = 0; k < 26; k++) { const f = rr(-26, 26), s = k % 2 ? 1 : -1; ps.spawn(P.spray, p.x + h.x * f - h.z * 3.4 * s, 0.3, p.z + h.z * f + h.x * 3.4 * s, -h.z * s * 3, rr(1, 4), h.x * s * 3, 1.2, R() * 3); } },
+  }).map(([k, f]) => bus.on(k, f));
+
+  // ---------- continuous ----------
+  const count = (r, k, rate, dt) => { r[k] += rate * dt; const n = Math.floor(r[k]); r[k] -= n; return Math.min(n, 12); };
+  function ships(dt, w) {
+    const q = load(), h0 = Math.tan(cam.fov * Math.PI / 360) / 0.466;
+    for (const s of w.ships || []) {
+      const r = recOf(s), d = dims(s), L = s.length || d.length, B = s.beam || d.beam; if (s.state === 'sunk') continue; poseShip(s, r);
+      const hv = headingVec(s.heading), sx = hv.x * s.speed, sz = hv.z * s.speed, dist = Math.hypot(s.x - camP.x, s.z - camP.z) * h0, far = clamp(1.15 - dist / 5000, 0.35, 1) * q, sinking = s.state === 'sinking', prog = s.sink?.progress || 0, hurt = 1 - s.hp / (s.maxHp || 1);
+      // funnel smoke
+      const an = models?.get?.(s.id)?.group?.userData?.anchors, fun = an?.funnels, nf = fun?.length || 1, sp = Math.abs(s.speed) / (d.maxSpeed * 0.5144), power = s.anchored ? 0.12 : 0.3 + 0.7 * sp + (s.state === 'attack' || s.state === 'evade' ? 0.35 : 0);
+      if (!sinking || prog < 0.25) { const small = s.type === 'patrol' ? 0.4 : 1, n = count(r, 'fun', (s.anchored ? 1.3 : 2.8) * Math.max(0.6, far) * small, dt), dirty = clamp(hurt * 1.3 + (s.smoke || 0));
+        for (let k = 0; k < n; k++) { const f = fun?.[Math.floor(R() * nf)]; if (f) v.copy(f).applyMatrix4(r.m); else at(r, 0, d.height * 0.72, s.type === 'tanker' ? -L * 0.36 : 0, v); if (v.y < 2) break;
+          const i = ps.spawn(P.funnel, v.x, v.y + 0.5, v.z, sx, rr(4, 6.5), sz, (0.55 + 0.45 * (L / 130)) * rr(0.85, 1.25) / Math.sqrt(Math.max(0.6, far))); ps.a[i] *= clamp(power + dirty * 0.7) * (0.9 + 0.35 * Math.sin(time * 0.35 + r.seed)); const c = 1 - 0.75 * dirty; ps.r[i] *= c; ps.g[i] *= c; ps.b[i] *= c; if (far < 0.6) ps.a[i] *= 1.25; } }
+      // fires at the damage spots
+      const fire = clamp(s.fire || 0); if (fire > 0.02) {
+        const dm = s.damage || [], ns = clamp(Math.ceil(fire * 3), 1, Math.max(1, Math.min(4, dm.length || 2)));
+        for (let k = 0; k < ns; k++) { const m = dm[dm.length - 1 - k], fwd = m ? m.fwd : (k ? -0.22 : 0.06) * L, rt = m ? clamp(m.right, -B * 0.3, B * 0.3) : 0, area = (2.2 + 5 * fire) * (L / 120), deck = d.freeboard + 1; at(r, rt, deck, fwd, v2); if (v2.y < 0.3) continue; const X = v2.x, Y = v2.y, Z = v2.z;
+          if (R() < 21 * dt * Math.max(0.5, q) * (0.6 + fire)) { const i = ps.spawn(P.flame, X + rr(-1, 1) * area, Y + rr(-0.5, 1.5), Z + rr(-1, 1) * area, sx + windX * 0.1, rr(1.5, 4), sz + windZ * 0.1, (0.9 + 2.0 * fire) * rr(0.7, 1.3)); ps.axis(i, windX * 0.035 + rr(-0.22, 0.22), 1, windZ * 0.035 + rr(-0.22, 0.22), 1.0 + 2.4 * fire); }
+          if (R() < 4.2 * dt * Math.max(0.55, far) * (0.5 + fire)) { const i = ps.spawn(P.fireSmoke, X + rr(-1, 1) * area * 0.6, Y + 2.5 + 3 * fire, Z + rr(-1, 1) * area * 0.6, sx * 0.6, rr(5, 9), sz * 0.6, (0.7 + 0.75 * fire) * rr(0.8, 1.2)); ps.heat[i] *= 0.6 + 0.5 * fire; ps.a[i] *= 0.6 + 0.4 * fire; ps.normal(i, rr(-0.7, 0.7), 0.1, rr(-0.7, 0.7)); }
+          if (R() < 9 * dt * fire * q && dist < 1500) { ps.spawn(P.ember, X + rr(-1, 1) * area, Y + 3, Z + rr(-1, 1) * area, rr(-1.5, 1.5), rr(3, 9), rr(-1.5, 1.5), rr(0.8, 1.6)); }
+          const F = flick(r.seed + k * 9); light(X, Y + 5 + 3 * fire, Z, 1, 0.42, 0.12, 9 * fire * F, 26 + 16 * fire); dec.put(D.GLOW, X, Z, L * 0.33, L * 0.33, 0, 1, 0.36, 0.09, 0.7 * fire * F * emis, 0, r.seed + k); } }
+      // burning oil round a holed tanker
+      if (s.type === 'tanker' && (sinking || s.state === 'dead') && fire > 0.1) { r.oil = Math.min(1, r.oil + dt / 40); const Rr = 14 + r.oil * 30; r.ox = r.ox ?? s.x; r.oz = r.oz ?? s.z; r.ox += (s.x - r.ox) * dt * 0.05; r.oz += (s.z - r.oz) * dt * 0.05; dec.put(D.OIL, r.ox, r.oz, Rr * 1.6, Rr * 1.6, 0, 1, 1, 1, 0.8, 0, r.seed);
+        const n = count(r, 'oilAcc', (22 + 34 * r.oil) * Math.max(0.5, q), dt); for (let k = 0; k < n; k++) { const a = R() * TAU, e = Math.sqrt(R()) * Rr, x = r.ox + Math.cos(a) * e, z = r.oz + Math.sin(a) * e, i = ps.spawn(P.flame, x, waves.heightAt(x, z) + 1, z, windX * 0.15, rr(1, 3), windZ * 0.15, rr(1.5, 3.4)); ps.axis(i, windX * 0.04 + rr(-0.2, 0.2), 1, windZ * 0.04 + rr(-0.2, 0.2), 2); if (R() < 0.15) { const j = ps.spawn(P.fireSmoke, x, 6, z, 0, rr(4, 8), 0, rr(1, 1.5)); ps.heat[j] = 1.2; } }
+        light(r.ox, 18, r.oz, 1, 0.4, 0.1, 5 * flick(r.seed), 60); dec.put(D.GLOW, r.ox, r.oz, Rr * 2.6, Rr * 2.6, 0, 1, 0.34, 0.08, 1.1 * emis, 0, r.seed); }
+      // sinking: air and steam leaving the hull, boil along the waterline
+      if (sinking) { const near = clamp(1.3 - dist / 3500, 0.3, 1) * q, e = Math.sin(Math.PI * clamp(prog * 0.9 + 0.08));
+        for (let k = count(r, 'foam', 13 * e * near, dt); k > 0; k--) { const f = rr(-0.5, 0.5) * L, o = (R() < 0.5 ? -1 : 1) * B * rr(0.45, 0.62); at(r, o, 0, f, v); const i = ps.spawn(P.surge, v.x, waves.heightAt(v.x, v.z) + 0.4, v.z, rr(-1.5, 1.5), rr(0.6, 2.6), rr(-1.5, 1.5), rr(0.25, 0.5)); ps.life[i] = rr(2, 4); }
+        for (let k = count(r, 'steam', 8 * e * near, dt); k > 0; k--) { at(r, rr(-0.3, 0.3) * B, d.freeboard, rr(-0.35, 0.35) * L, v); if (v.y < 0) v.y = 0.5; ps.spawn(P.steam, v.x, v.y, v.z, rr(-1, 1), rr(3, 10), rr(-1, 1), rr(0.5, 1.1)); }
+        if (R() < dt * 0.35 * e * near) { at(r, (R() < 0.5 ? -1 : 1) * B * 0.5, 0, rr(-0.4, 0.4) * L, v); column(v.x, v.z, rr(5, 13), 2.2, { jets: 7, stack: 3, dirty: 0.3 }); }
+        for (let k = -1; k < 2; k++) dec.put(D.FOAM, s.x + hv.x * L * 0.3 * k, s.z + hv.z * L * 0.3 * k, B * 1.3 + L * 0.12, B * 1.3 + L * 0.12, 0, 1, 1, 1, 0.8 * e, 2, r.seed + k + time * 0.02); }
+      // bow spray of fast ships
+      if (s.speed > 6.5 && !sinking && dist < 3000) { const k = clamp((s.speed - 6.5) / 9), n = count(r, 'bow', 16 * k * far, dt); for (let j = 0; j < n; j++) { const o = j % 2 ? 1 : -1, sd = (R() < 0.5 ? -1 : 1) * o; at(r, sd * B * 0.12, 0, L * 0.47, v); const y = waves.heightAt(v.x, v.z), i = ps.spawn(P.spray, v.x, y + 0.6, v.z, sx * 0.75 - hv.z * sd * rr(2, 5.5), rr(2, 6.5) * (0.6 + k), sz * 0.75 + hv.x * sd * rr(2, 5.5), rr(0.7, 1.5) * (0.7 + 0.5 * k)); } }
+      // searchlight
+      if (s.light?.on) { const sl = an?.searchlight || an?.searchlights?.[0]; if (sl) v.copy(sl).applyMatrix4(r.m); else at(r, 0, d.height * 0.52, L * 0.12, v); beam(v.x, v.y, v.z, s.light.yaw, -Math.abs(s.light.pitch || 0.02), w); }
+    }
+  }
+  function beam(x, y, z, yaw, pitch, w) {
+    const cp = Math.cos(pitch), dx = Math.sin(yaw) * cp, dy = Math.sin(pitch), dz = -Math.cos(yaw) * cp, hit = dy < -0.002 ? y / -dy : 1e9, len = Math.min(hit, 3200), nk = 0.12 + 0.88 * env.uniforms.uNight.value; beams.put(x, y, z, dx, dy, dz, len * 1.03, 0.62 * nk);
+    const tx = camP.x - x, ty = camP.y - y, tz = camP.z - z, td = Math.hypot(tx, ty, tz) || 1, c = (tx * dx + ty * dy + tz * dz) / td, aim = Math.pow(clamp((c - 0.9985) / 0.0015), 1.5), side = clamp(c) ** 6;
+    ps.now(K.GLOW, x, y, z, 1.3 + aim * 7 + td * 0.0012 * (1 + aim * 3), 0.85, 0.93, 1, 1, (2 + 5 * side + 60 * aim) * nk); if (aim > 0) ps.now(K.GLOW, x, y, z, 14 + td * 0.05, 0.8, 0.9, 1, aim, 2.2 * nk);
+    if (hit < 3200) { const Rr = 0.7 + hit * 0.024, el = Math.min(Rr / Math.max(0.03, -dy), Rr * 14), I = 1.7 / (1 + (hit / 900) ** 2) * nk; dec.put(D.POOL, x + dx * hit, z + dz * hit, Rr, el, yaw, 0.8 * I, 0.9 * I, I, 1, 0, 1); light(x + dx * hit, 4, z + dz * hit, 0.8, 0.9, 1, 0.35 * nk, Rr); }
+    if (aim > 0.02 && td < 2500) light(camP.x - tx / td * 30, camP.y + 6, camP.z - tz / td * 30, 0.8, 0.9, 1, 2.2 * aim * nk, 30);
+  }
+  function player(dt, w) {
+    const p = w.player; if (!p) return; const h = headingVec(p.heading), pr = recOf(PL);
+    if (p.surfaced && p.diesel && p.depth < 1.3) { const n = count(pr, 'fun', 5 + 5 * Math.abs(p.speed) / 9, dt); for (let k = 0; k < n; k++) { const s = R() < 0.5 ? -1 : 1, f = -SUB.length * 0.36, x = p.x + h.x * f - h.z * 2 * s, z = p.z + h.z * f + h.x * 2 * s; ps.spawn(P.diesel, x, waves.heightAt(x, z) + 0.7, z, h.x * p.speed * 0.4 - h.z * s * 2, rr(0.6, 1.5), h.z * p.speed * 0.4 + h.x * s * 2, rr(0.8, 1.3)); } }
+    if (p.depth < 1.3 && p.speed > 5) { const n = count(pr, 'bow', 9 * (p.speed - 5) / 4, dt); for (let k = 0; k < n; k++) { const s = R() < 0.5 ? -1 : 1, f = SUB.length * 0.47, x = p.x + h.x * f, z = p.z + h.z * f, i = ps.spawn(P.spray, x, waves.heightAt(x, z) + 0.3, z, h.x * p.speed * 0.8 - h.z * s * 2.5, rr(1, 3.4), h.z * p.speed * 0.8 + h.x * s * 2.5, rr(0.4, 0.8)); ps.a[i] = 0.35; } }
+  }
+  const PL = { id: '__player', type: 'patrol' }, flareRec = new Map();
+  function flying(dt, w) {
+    for (const s of w.shells || []) { const sp = Math.hypot(s.vx, s.vy, s.vz) || 1, d = Math.hypot(s.x - camP.x, s.y - camP.y, s.z - camP.z), mg = s.kind === 'mg', len = mg ? 5 : 7, wd = Math.max(mg ? 0.05 : 0.10, d * 0.0011 * Math.tan(cam.fov * Math.PI / 360) / 0.466); if (d < 6) continue;
+      ps.now(K.STREAK, s.x - s.vx / sp * len, s.y - s.vy / sp * len, s.z - s.vz / sp * len, wd, 1, mg ? 0.75 : 0.5, mg ? 0.35 : 0.2, 1, mg ? 6 : 8, s.vx / sp * len, s.vy / sp * len, s.vz / sp * len, 0); ps.now(K.GLOW, s.x, s.y, s.z, wd * 9, 1, 0.5, 0.2, 1, 0.8); }
+    for (const t of w.torpedoes || []) if (t.alive !== false && t.depth < 9) { const c = Math.hypot(t.x - camP.x, t.z - camP.z); if (c < 1800) dec.put(D.TORPEDO, t.x, t.z, 0.9, 7, t.heading, 1, 1, 1, clamp(1.2 - t.depth / 9), time, 1); }
+    const fu = env.uniforms; let best = null;
+    for (const f of w.flares || []) {
+      const life = clamp(f.life ?? 1), I = Math.min(1, life * 6) * (0.88 + 0.12 * Math.sin(time * 23 + f.id) * Math.sin(time * 31)), sw = Math.sin(time * 0.9 + f.id) * 1.2; let r = flareRec.get(f.id); if (!r) flareRec.set(f.id, r = { fun: 0, seen: 0 }); r.seen = time; const x = f.x + sw, y = f.y, z = f.z;
+      ps.now(K.GLOW, x, y, z, 42, 1, 0.93, 0.78, 1, 1.0 * I); ps.now(K.GLOW, x, y, z, 7, 1, 0.96, 0.86, 1, 30 * I); ps.now(K.CHUTE, f.x + sw * 0.3, y + 7.5, z, 5.2, 0.75, 0.75, 0.72, 0.9, 0, 0, 0, 0, 0);
+      const n = count(r, 'fun', 8, dt); for (let k = 0; k < n; k++) ps.spawn(P.flareSmoke, x, y + 2, z, rr(-0.5, 0.5), 2.5, rr(-0.5, 0.5), 1); if (I > 0.5 && R() < dt * 14) ps.spawn(P.spark, x, y, z, rr(-2, 2), -1, rr(-2, 2), 1);
+      light(x, y, z, 1, 0.93, 0.78, 5 * I, 170); if (!best || life > best.life) best = f; if (best === f) best.I_ = I; }
+    for (const [k, r] of flareRec) if (time - r.seen > 2) flareRec.delete(k);
+    return best;
+  }
+  const splashBit = (b) => { if (b.s < 0.7) return; for (let k = 0; k < 2; k++) { const i = ps.spawn(P.spray, b.x, 0.2, b.z, rr(-1, 1), rr(3, 6), rr(-1, 1), b.s * rr(0.4, 0.7)); ps.axis(i, rr(-0.2, 0.2), 1, rr(-0.2, 0.2), 1.2); } };
+  const trailBit = (b, dt) => { b.acc += dt * (8 + Math.hypot(b.vx, b.vy, b.vz) * 0.9) * load(); while (b.acc > 1) { b.acc -= 1; const u = R() * dt; ps.spawn(P.trail, b.x - b.vx * u, b.y - b.vy * u, b.z - b.vz * u, b.vx * 0.15, b.vy * 0.15, b.vz * 0.15, 0.5 + b.s * 0.28); } ps.now(K.GLOW, b.x, b.y, b.z, b.s * 1.3, 1, 0.45, 0.13, 1, 4); };
+
+  function update(dt, w) {
+    world = w; time += dt; cam.getWorldPosition(camP); nSrc = 0; dec.begin(); beams.begin();
+    const ws = 2.5 + 4.2 * Math.sqrt(waves.hs), wv = headingVec(waves.windDir); windX = ps.windX = wv.x * ws; windZ = ps.windZ = wv.z * ws;
+    emis = Math.pow(1 / env.exposure, 0.75); ps.uniforms.uEmis.value = emis * 1.4; beams.uniforms.uBeam.value = 0.9 / env.exposure;
+    if (dt > 0) ps.step(dt); else ps.nImm = 0;
+    ships(dt, w); player(dt, w); const best = flying(dt, w);
+    for (const e of ems) { if (!e.on) continue; e.t += dt; if (e.t < e.delay) continue; const u = (e.t - e.delay) / e.life; if (u >= 1) { e.on = false; continue; } let X = e.x, Y = e.y, Z = e.z; if (e.ship) { if (e.ship.state === 'sunk') { e.on = false; continue; } at(recOf(e.ship), e.right, e.up, e.fwd, v2); X = v2.x; Y = Math.max(1, v2.y); Z = v2.z; }
+      if (e.heat > 0) { const I = e.heat * (1 - u) ** 2 * flick(e.life); light(X, Y + 8, Z, 1, 0.42, 0.12, 9 * I, 38 * e.scale); dec.put(D.GLOW, X, Z, 75 * e.scale, 75 * e.scale, 0, 1, 0.36, 0.09, I * emis, 0, e.life); }
+      e.acc += dt * (e.rate + (e.rateEnd - e.rate) * Math.sqrt(u)) * load(); while (e.acc > 1) { e.acc -= 1; const k = 1 - 0.55 * u, a = R() * TAU, i = ps.spawn(e.p, X + Math.cos(a) * e.spread * R(), Y, Z + Math.sin(a) * e.spread * R(), Math.cos(a) * 1.5, e.vy * k * rr(0.8, 1.2), Math.sin(a) * 1.5, e.scale * k * rr(0.8, 1.2)); ps.heat[i] = e.heat * k * k; ps.cool[i] = e.cool; ps.normal(i, Math.cos(a) * 0.7, 0.1, Math.sin(a) * 0.7); } }
+    props.update(dt, w, splashBit, trailBit);
+    for (const f of flashes) { if (f.t >= f.life) continue; const u = f.t / f.life; f.t += dt; light(f.x, f.y, f.z, f.r, f.g, f.b, f.I * (1 - u) ** 2, f.rad); }
+    // strongest sources light the smoke (6) and the models (3)
+    const S = srcs; for (let i = 1; i < nSrc; i++) { const a = S[i]; let j = i - 1; while (j >= 0 && S[j].w < a.w) { S[j + 1] = S[j]; j--; } S[j + 1] = a; }
+    for (let i = 0; i < MAX_FIRES; i++) { if (i < nSrc) { const s = S[i], k = s.I * emis; uFireP.value[i].set(s.x, s.y, s.z, s.rad); uFireC.value[i].set(s.r * k, s.g * k, s.b * k).multiplyScalar(s.g < 0.55 ? 0.2 : 0.42); } else uFireP.value[i].w = 0; }
+    for (let i = 0; i < 3; i++) { const l = lamps[i], s = i < nSrc ? S[i] : null; if (s) { l.position.set(s.x, s.y, s.z); l.color.setRGB(s.r, s.g, s.b); l.intensity = s.I * s.rad * s.rad * emis * 0.55; l.distance = s.rad * 14; } else l.intensity = 0; }
+    // star shell (or else the biggest fire) for the custom shaders of the others
+    const u = env.uniforms, s0 = nSrc ? S[0] : null; if (best) { const k = 5 * (best.I_ || 1) * emis * 0.5; u.uFlarePos.value.set(best.x, best.y, best.z); u.uFlareColor.value.set(k, k * 0.93, k * 0.78); } else if (s0) { const k = s0.I * emis * 0.5 * Math.min(1, s0.rad * s0.rad / 14000); u.uFlarePos.value.set(s0.x, s0.y, s0.z); u.uFlareColor.value.set(s0.r * k, s0.g * k, s0.b * k); } else u.uFlareColor.value.set(0, 0, 0);
+    u.uFlareDir.value.copy(u.uFlarePos.value).sub(camP).normalize();
+    dec.end(dt); beams.end(); ps.upload(cam);
+  }
+  return { group, update, setShipModels(m) { models = m; }, stats: () => ({ particles: ps.n, sources: nSrc, cover: +ps.cover.toFixed(1) }), _ps: ps,
+    dispose() { offs.forEach((f) => f()); ps.dispose(); dec.dispose(); beams.dispose(); props.dispose(); atlas.dispose(); lamps.forEach((l) => l.dispose()); group.removeFromParent(); env.uniforms.uFlareColor.value.set(0, 0, 0); } };
+}

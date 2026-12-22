@@ -1,0 +1,30 @@
+<!doctype html><meta charset="utf-8"><title>atmosphere bench</title>
+<script type="importmap">{"imports":{"three":"../vendor/three.module.js","three/utils":"../vendor/BufferGeometryUtils.js"}}</script>
+<script type="module">
+// ?env=..&yaw=deg&el=deg&cam=x,y,z&ship=0&flash=1&flare=1&rain=1  (yaw/el override look)
+import * as THREE from 'three';
+import { bench } from './harness.js';
+import { applyEnv, FOG_GLSL } from '../src/core/env.js';
+const q = new URLSearchParams(location.search), D = Math.PI / 180;
+if (q.has('yaw') || !q.has('look')) { const c = (q.get('cam') || '0,7,0').split(',').map(Number), y = +(q.get('yaw') || 0) * D, e = +(q.get('el') || 4) * D;
+  q.set('look', [c[0] + Math.sin(y) * Math.cos(e) * 100, c[1] + Math.sin(e) * 100, c[2] - Math.cos(y) * Math.cos(e) * 100].join()); q.set('cam', c.join()); history.replaceState(0, '', '?' + q); }
+bench(async (ctx) => {
+  const { scene, env, bus } = ctx, { createAtmosphere } = await import('../src/render/atmosphere.js');
+  const T0 = performance.now(), atm = createAtmosphere(ctx); scene.add(atm.group); if (q.get('rain')) { env.preset.rain = +q.get('rain'); atm.setPreset(env.name); } ctx.renderer.getContext().finish(); window.__init = performance.now() - T0; window.atm = atm; window.ctx = ctx;
+  // stand-in sea: noise normals, fresnel reflection of skSky, sun glitter
+  const sea = new THREE.Mesh(new THREE.CircleGeometry(30000, 64).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({ uniforms: env.uniforms, vertexShader: 'varying vec3 w; void main(){ w=(modelMatrix*vec4(position,1.)).xyz; gl_Position=projectionMatrix*viewMatrix*vec4(w,1.); }',
+    fragmentShader: FOG_GLSL + `varying vec3 w; uniform float uTime; float h(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); } float n(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y); }
+      float H(vec2 p){ return n(p*.12+uTime*.2)*2.2+n(p*.35-uTime*.4)*.8+n(p*1.1+uTime)*.22; }
+      void main(){ vec3 V=normalize(cameraPosition-w); float d=distance(cameraPosition,w), e=max(.2,d*.004); vec3 N=normalize(vec3(H(w.xz)-H(w.xz+vec2(e,0.)),e*2.2+d*.0004,H(w.xz)-H(w.xz+vec2(0.,e))));
+        float f=.02+.98*pow(1.-max(dot(N,V),0.),5.); vec3 r=reflect(-V,N); r.y=abs(r.y); vec3 c=mix(uWaterDeep+uWaterScatter*.3,skSky(r),f*.8); float s=max(dot(r,uKeyDir),0.); c+=uKeyColor*pow(s,240.)*4.; gl_FragColor=vec4(skFog(c,w),1.); }` })); scene.add(sea);
+  // grey ship-like objects at several ranges and bearings
+  const M = (c, r = .6, m = 0) => applyEnv(new THREE.MeshStandardMaterial({ color: c, roughness: r, metalness: m }), env), box = (g, x, y, z, w, h, l, mat) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, l), mat); b.position.set(x, y, z); b.castShadow = b.receiveShadow = true; g.add(b); };
+  if (q.get('ship') !== '0') for (const [yaw, dist, rot] of [[0, 90, 1.2], [60, 700, 1], [120, 300, 1.9], [180, 900, 1.3], [240, 350, 2.2], [285, 1200, 1.4], [330, 500, .6]]) {
+    const g = new THREE.Group(), hull = M(0x6f777c, .55), up = M(0x8d9498, .6), dk = M(0x5a4a3a, .9);
+    box(g, 0, 2.5, 0, 14, 8, 100, hull); box(g, 0, 6.7, 0, 13, .4, 98, dk); box(g, 0, 11, 8, 11, 9, 18, up); box(g, 0, 17, 6, 8, 3, 8, up); const f = new THREE.Mesh(new THREE.CylinderGeometry(2, 2.2, 9, 20), hull); f.position.set(0, 20, 14); f.castShadow = true; g.add(f);
+    for (const z of [-32, 38]) { const m = new THREE.Mesh(new THREE.CylinderGeometry(.25, .4, 26, 8), hull); m.position.set(0, 18, z); g.add(m); }
+    g.position.set(Math.sin(yaw * D) * dist, 0, -Math.cos(yaw * D) * dist); g.rotation.y = -rot; scene.add(g); }
+  const world = { flares: q.get('flare') ? [{ id: 1, x: 150, y: 260, z: -600, life: 1 }] : [] }, focus = new THREE.Vector3(...(q.get('focus') || '0,0,-60').split(',').map(Number));
+  return (dt) => { if (q.get('flash')) atm.flash(+q.get('flash')); atm.update(dt, world, focus); };
+}, { noLights: true, cam: [0, 7, 0], look: [0, 12, -100], fov: 60 });
+</script>

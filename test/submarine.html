@@ -1,0 +1,31 @@
+<!doctype html><meta charset="utf-8"><title>submarine bench</title>
+<script type="importmap">{"imports":{"three":"../vendor/three.module.js","three/utils":"../vendor/BufferGeometryUtils.js"}}</script>
+<script type="module">
+// ?boat=type7|gato|uclass & view=bridge|gun|periscope|outside & yaw= & pitch= (deg, look direction rel. to the bow) & gunyaw= & gunpitch= (deg) & depth= & scopeup=0..1 & speed= & heading= (deg) & surf=1 (surfaces from 8 m) & hour of light: env=
+import * as THREE from 'three';
+import { bench } from './harness.js';
+const D = Math.PI / 180;
+bench(async (ctx) => {
+  const { scene, env, camera, waves, q } = ctx, { createSubmarine } = await import('../src/models/submarine.js'), { WAVES_GLSL } = await import('../src/core/waves.js'), { FOG_GLSL } = await import('../src/core/env.js');
+  const n = (k, d) => (q.has(k) ? +q.get(k) : d), view = q.get('view') || 'outside', T0 = performance.now(), sub = createSubmarine(q.get('boat') || 'type7', ctx, { emblem: q.get('emblem') || undefined, number: q.get('number') }); window.__buildMs = Math.round(performance.now() - T0); scene.add(sub.group); sub.setView(view === 'outside' ? 'bridge' : view); window.__sub = sub;
+  const p = { x: 0, z: 0, heading: n('heading', 0) * D, depth: n('surf', 0) ? 8 : n('depth', 0), speed: n('speed', 6), rudder: n('rudder', 0), scope: n('scopeup', 0), pitch: 0, roll: 0, vy: 0, gun: { yaw: n('gunyaw', 0) * D, pitch: n('gunpitch', 3) * D } };
+  let real = null; if (q.get('real') !== '0') { const [A, O] = await Promise.all([import('../src/render/atmosphere.js'), import('../src/render/ocean.js')]); real = { atmo: A.createAtmosphere(ctx), sea: O.createOcean(ctx) }; scene.add(real.atmo.group, real.sea.group); real.atmo.setPreset?.(env.name); real.w = { t: 0, player: p, ships: [], torpedoes: [], depthCharges: [], shells: [], flares: [], contacts: [], pings: [] }; }
+  // stand-in light with shadows and a stand-in sea (the game uses atmosphere.js and ocean.js)
+  const u = env.uniforms, sun = new THREE.DirectionalLight(0xffffff, 1), kc = u.uKeyColor.value; sun.color.setRGB(kc.x, kc.y, kc.z); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -26, right: 26, top: 26, bottom: -26, near: 1, far: 220 }); sun.shadow.normalBias = 0.05; sun.shadow.bias = -0.0004; if (!real) scene.add(sun, sun.target);
+  const h = u.uHorizon.value, z = u.uZenith.value, g = u.uWaterDeep.value, hemi = new THREE.HemisphereLight(0, 0, 2.6); hemi.color.setRGB((h.x + z.x) / 2, (h.y + z.y) / 2, (h.z + z.z) / 2); hemi.groundColor.setRGB(g.x, g.y, g.z); if (!real) scene.add(hemi);
+  if (!real) { const { SKY_GLSL } = await import('../src/core/skyglsl.js'); const s = new THREE.Mesh(new THREE.SphereGeometry(100, 32, 16), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: env.uniforms, vertexShader: 'varying vec3 d; void main(){ d=position; vec4 p=projectionMatrix*mat4(mat3(viewMatrix))*vec4(position,1.); gl_Position=p.xyww; }', fragmentShader: SKY_GLSL + 'varying vec3 d; void main(){ gl_FragColor=vec4(skSky(normalize(d)),1.); }' })); s.frustumCulled = false; s.renderOrder = -10; scene.add(s); }
+  const pr = new THREE.RingGeometry(0.5, 1, 160, 220), a = pr.attributes.position; for (let i = 0; i < a.count; i++) { const r = Math.hypot(a.getX(i), a.getY(i)), th = Math.atan2(a.getY(i), a.getX(i)), k = (r - 0.5) * 2, R = 0.3 + 60 * k + 3000 * k ** 6; a.setXYZ(i, Math.cos(th) * R, 0, Math.sin(th) * R); }
+  const sea = new THREE.Mesh(pr, new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { ...env.uniforms, ...waves.uniforms, uC: { value: new THREE.Vector2() } }, vertexShader: WAVES_GLSL + 'uniform vec2 uC; varying vec3 vW, vN; varying float vJ; void main(){ vec2 q=position.xz+uC; vec3 d; skWaves(q,0.,d,vN,vJ); vW=vec3(q.x,0.,q.y)+d; gl_Position=projectionMatrix*viewMatrix*vec4(vW,1.); }',
+    fragmentShader: FOG_GLSL + 'varying vec3 vW, vN; varying float vJ; void main(){ vec3 v=normalize(vW-cameraPosition), n=normalize(vN); n.xz+=.05*vec2(sin(vW.x*3.1+vW.z*1.7),cos(vW.z*2.9-vW.x*1.3)); n=normalize(n); if(dot(n,v)>0.) n=-n; vec3 r=reflect(v,n); r.y=abs(r.y); float f=.02+.98*pow(1.-max(dot(-v,n),0.),5.); vec3 c=mix(uWaterDeep+uWaterScatter*.35,skSky(r),f); c+=uKeyColor*pow(max(dot(r,uKeyDir),0.),220.)*2.; c=mix(c,(skSky(vec3(0,1,0))+uKeyColor*.2)*.6,smoothstep(.35,.1,vJ)); gl_FragColor=vec4(skFog(c,vW),1.); }' })); sea.frustumCulled = false; if (!real && q.get('sea') !== '0') scene.add(sea);
+  const cam = q.get('cam')?.split(',').map(Number), look = q.get('look')?.split(',').map(Number), wp = new THREE.Vector3(), wq = new THREE.Quaternion(), e = new THREE.Euler(0, 0, 0, 'YXZ'), key = u.uKeyDir.value; let fire = n('fire', 0);
+  if (n('near', 0)) { camera.near = n('near', 0.4); camera.updateProjectionMatrix(); }
+  return (dt, t) => {
+    if (n('surf', 0)) { p.depth = Math.max(0, p.depth - dt * 0.8); } if (fire && t > fire) { fire = 0; sub.recoil(); }
+    p.x += Math.sin(p.heading) * p.speed * dt; p.z -= Math.cos(p.heading) * p.speed * dt; sub.update(dt, p);
+    sun.target.position.set(p.x, 0, p.z); sun.position.copy(sun.target.position).addScaledVector(key, 100); sea.material.uniforms.uC.value.set(p.x, p.z);
+    if (view === 'outside') { const c = cam || [30, 9, -40], l = look || [0, 2, 0]; camera.position.set(p.x + c[0], c[1], p.z + c[2]); camera.lookAt(p.x + l[0], l[1], p.z + l[2]); }
+    else { const an = sub.anchors[view === 'gun' ? 'gunEye' : view === 'periscope' ? 'scopeEye' : 'bridgeEye']; an.getWorldPosition(wp); an.getWorldQuaternion(wq); camera.position.copy(wp); e.set(n('pitch', 0) * D, -n('yaw', 0) * D, 0); camera.quaternion.copy(wq).multiply(new THREE.Quaternion().setFromEuler(e)); }
+    camera.updateMatrixWorld(); if (real) { real.w.t = t; real.atmo.update(dt, real.w, sub.group.position); real.sea.update(dt, real.w); }
+  };
+}, { noLights: true, fov: 60 });
+</script>

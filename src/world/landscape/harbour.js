@@ -1,0 +1,93 @@
+// Harbour life: what stands on the shore and what floats in the bay.
+import { makeRng } from '../../core/math.js';
+const STONE = [0.2, 0.19, 0.17], DARK = [0.06, 0.058, 0.055], SLATE = [0.075, 0.08, 0.09], WHITE = [0.5, 0.49, 0.45], RUST = [0.16, 0.075, 0.04], STEEL = [0.13, 0.14, 0.145], WOOD = [0.12, 0.085, 0.055], CONC = [0.3, 0.29, 0.27];
+const WARM = [1.0, 0.55, 0.2];
+
+export function buildOrkney(S, F, lamps, T) {
+  const H = T.heightAt, r = makeRng(5), used = [], shore = coastFinder(T);
+  const free = (x, z, d) => { for (const u of used) if (Math.hypot(u[0] - x, u[1] - z) < d + u[2]) return false; used.push([x, z, d]); return true; };
+  const house = (x, z, a, L = r.range(8, 15), lit = 0.17) => { const y = H(x, z); if (y < 1.5 || !free(x, z, 7)) return; S.at(x, y - 1, z, a, (s) => {
+    const w = r.range(5, 6.5), h = r.range(3.4, 5.2), wall = r() < 0.55 ? STONE : WHITE; s.box(0, 0, 0, w, h, L, wall); s.gable(0, h, 0, w, w * 0.45, L, SLATE); for (const e of [-1, 1]) s.box(0, h + w * 0.25, e * (L / 2 - 0.5), 0.9, 1.9, 0.8, STONE);
+    for (let i = -1; i <= 1; i++) s.box(w / 2 + 0.02, 2, i * L * 0.3, 0.08, 1.1, 0.9, DARK); if (r() < 0.4) s.box(w * 0.8, 0, L * 0.2, 3.5, 2.6, 4, STONE); });
+    if (r() < lit) lamps.push({ x: x + Math.cos(a) * 3.9, y: y + 2.1, z: z + Math.sin(a) * 3.9, color: scale(WARM, r.range(1, 3)), size: 0.45 }); };
+  // St Mary's: a street of houses along Kirk Sound, and its stone pier
+  for (let x = 3060; x < 4180; x += r.range(15, 34)) { const z = shore(x, 900, 0, -1); if (z == null) continue; house(x, z - r.range(14, 24), Math.PI / 2 + r.range(-0.1, 0.1)); if (r() < 0.45) house(x + 9, z - r.range(45, 85), r.range(0, 3)); }
+  const pier = (x, z, a, len, w, wood) => S.at(x, 0, z, a, (s) => { if (wood) { s.box(0, 2.3, -len / 2, w, 0.5, len, WOOD); for (let q = 4; q < len; q += 7) for (const e of [-1, 1]) { s.box(e * w * 0.42, -6, -q, 0.5, 8.4, 0.5, DARK); s.box(e * w * 0.42, 2.8, -q, 0.18, 1, 0.18, WOOD); } } else { s.box(0, -8, -len / 2, w, 10.6, len, STONE, 0.96); s.box(-w * 0.4, 2.6, -len / 2, w * 0.12, 1.3, len * 0.94, STONE); for (let q = 8; q < len; q += 14) s.cyl(w * 0.36, 2.6, -q, 0.35, 0.45, 0.8, 7, DARK); } });
+  const pz = shore(3420, 900, 0, -1) ?? 560; pier(3420, pz - 8, Math.PI, 85, 9); lamps.push({ x: 3420, y: 5, z: pz + 70, color: [0.9, 0.12, 0.05], size: 0.5, blink: [4, 0.5, 0] });
+  // Scapa pier with a store and a crane
+  const sx = -120, sz = shore(sx, -3500, 0, -1) ?? -4500; pier(sx, sz - 10, Math.PI, 150, 12); S.at(sx + 14, H(sx + 14, sz - 40) - 1, sz - 40, 0, (s) => { s.box(0, 0, 0, 13, 7, 28, STONE); s.gable(0, 7, 0, 13, 4, 28, SLATE); }); crane(S, sx, 2.6, sz + 95, 0.5, 13); for (let i = 0; i < 9; i++) house(sx + r.range(-220, 260), sz - r.range(40, 160), r.range(0, 3));
+  // Lyness naval base on Hoy: oil tanks, sheds, wharf with cranes
+  const lx0 = shore(-6000, 4300, -1, 0) ?? -6600, L = { x: lx0 - 25, z: 4300 }; S.at(L.x + 20, 0, L.z, 0, (s) => { s.box(0, -8, 0, 18, 11, 360, CONC); for (let i = -2; i <= 2; i++) s.box(9, 0, i * 70, 1, 3.6, 2, DARK); }); for (const k of [-120, -20, 95]) crane(S, L.x + 20, 3, L.z + k, 1.2 + k * 0.004, 22);
+  for (let i = 0; i < 12; i++) { const x = L.x - 130 - (i % 3) * 62 + r.range(-4, 4), z = L.z - 190 + Math.floor(i / 3) * 78; S.at(x, H(x, z) - 3, z, 0, (s) => { s.cyl(0, 0, 0, 17, 17, 14, 26, STEEL); s.cyl(0, 14, 0, 17.2, 2, 2.2, 26, STEEL); }); }
+  for (let i = 0; i < 7; i++) { const x = L.x - 45, z = L.z - 170 + i * 56; S.at(x, H(x, z) - 2, z, 0, (s) => { s.box(0, 0, 0, 24, 9, 44, [0.12, 0.13, 0.11]); s.gable(0, 9, 0, 24, 5, 44, [0.07, 0.075, 0.07]); }); } lamps.push({ x: L.x + 25, y: 9, z: L.z + 60, color: [0.6, 0.65, 0.8], size: 0.6 }, { x: L.x + 25, y: 8, z: L.z - 130, color: scale(WARM, 1.4), size: 0.5 });
+  // farms
+  for (let i = 0; i < 900 && used.length < 170; i++) { const x = r.range(-8500, 7500), z = r.range(-6000, 8500), y = H(x, z); if (y < 6 || y > 75 || T.shoreDist(x, z) > 1100) continue; const a = r.range(0, 3); house(x, z, a, r.range(12, 22), 0.16); if (r() < 0.6) house(x + 17, z + r.range(-8, 14), a + 1.57, 14, 0); }
+  // coast batteries and look-out towers at the sounds
+  for (const [x, z, a] of [[4600, 1480, 0.4], [5150, 560, 2.6], [2800, 280, 3.6], [4200, 2660, 5], [3500, 4150, 5.4], [1250, -1700, 4.6]]) { const y = H(x, z); if (y < 1) continue; used.push([x, z, 12]); S.at(x, y - 1.5, z, a, (s) => { s.box(0, 0, 0, 7, 6, 8, CONC); s.box(0, 6, 0, 8.4, 0.7, 9.4, CONC); s.box(0, 3.6, -4.05, 5.6, 0.8, 0.1, [0.01, 0.01, 0.01]); s.box(2, 6.7, 1, 0.16, 7, 0.16, DARK); s.box(12, 0, 2, 11, 3.4, 9, CONC, 0.9); }); }
+  // Cava lighthouse (dimmed, wartime)
+  const lz = -140 + (shoreN(T, -5000, 1300) ?? 700), ly = Math.max(1, H(-5000, lz + 330)); const light = { x: -5000, z: lz + 330, y: ly + 12.5 }; S.at(-5000, ly - 2, lz + 330, 0, (s) => { s.cyl(0, 0, 0, 2.6, 2.0, 13, 14, WHITE); s.cyl(0, 13, 0, 2.7, 2.7, 0.5, 14, DARK); s.cyl(0, 13.5, 0, 1.4, 1.4, 2.2, 10, [0.3, 0.3, 0.25], true, 0.5); s.cyl(0, 15.7, 0, 1.8, 0.1, 1.5, 10, DARK); s.box(8, 0, 0, 7, 5, 9, WHITE); s.gable(8, 5, 0, 7, 3, 9, SLATE); });
+  for (const w of T.wrecks) wreck(S, w, r);
+  // anti-submarine boom: strings of floats over Hoxa Sound and Water Sound, with a gate vessel each
+  const boom = (a, b, n) => { for (let i = 0; i <= n; i++) { const t = i / n, x = a[0] + (b[0] - a[0]) * t, z = a[1] + (b[1] - a[1]) * t + Math.sin(t * 3.14) * 90; if (H(x, z) > -2) continue; F.anchor = [x, z, 3]; F.cyl(x, -0.6, z, 1.1, 0.9, 1.7, 8, i % 4 ? RUST : STEEL); if (i % 8 === 4) F.beam([x, 1, z], [x, 4.2, z], 0.1, DARK); } };
+  boom([-520, 5700], [2560, 7100], 110); boom([-1900, 6750], [-3700, 8350], 60); boom([3900, 5380], [4000, 5760], 16); boom([4100, 2230], [4500, 2560], 14);
+  gateVessel(F, lamps, 1000, 6500, 0.9); gateVessel(F, lamps, 4560, 2420, 2.2, 0.7);
+  // mooring buoys, dan buoys, a few boats on moorings
+  for (const [x, z] of [[520, -1250], [-900, -1100], [-1700, 400], [-300, 700], [-2900, -900], [-2600, 3200], [600, 2300], [1700, 900], [-1200, 2600], [-700, -2950], [2400, 2400]]) mooring(F, x, z);
+  danBuoy(F, lamps, 3350, 1050, [0.1, 0.7, 0.25], 5); danBuoy(F, lamps, 5700, 1050, [0.8, 0.7, 0.5], 6);
+  for (let i = 0; i < 9; i++) { const x = 3140 + i * 70 + r.range(-15, 15), z = (shore(x, 900, 0, -1) ?? 560) + r.range(45, 85); if (H(x, z) < -1.5) yole(F, x, z, r.range(0, 6.28), r); }
+  return { light };
+}
+export function buildNamkwan(S, F, lamps, T) {
+  const H = T.heightAt, r = makeRng(23), used = [], shore = coastFinder(T); const TILE = [0.055, 0.057, 0.062], MUD = [0.24, 0.19, 0.13], LIME = [0.42, 0.4, 0.35];
+  const free = (x, z, d) => { for (const u of used) if (Math.hypot(u[0] - x, u[1] - z) < d + u[2]) return false; used.push([x, z, d]); return true; };
+  const house = (x, z, a) => { const y = H(x, z); if (y < 1.6 || y > 60 || !free(x, z, 5.5)) return; S.at(x, y - 1.5, z, a, (s) => { const w = r.range(5, 7), h = r.range(4.2, 6.2), L = r.range(8, 14), c = r() < 0.5 ? MUD : LIME; s.box(0, 0, 0, w, h, L, c); // sweeping tiled roof in two pitches
+    for (const e of [-1, 1]) { const Z = L / 2 + 0.7; const p = (u, v) => [e * u, h + v]; const [a0, a1] = p(w / 2 + 1, -0.1), [b0, b1] = p(w * 0.24, 1), [c1] = [2.5]; const f = (x1, y1, x2, y2) => s.quad([x1, y1 + 0.35, -Z], [x2, y2 + 0.15, -Z], [x2, y2 + 0.15, Z], [x1, y1 + 0.35, Z], TILE); f(a0, a1, b0, b1); f(b0, b1, 0, c1); s.tri([0, h, e * L / 2], [w / 2, h, e * L / 2], [0, h + 2.4, e * L / 2], c); s.tri([0, h, e * L / 2], [-w / 2, h, e * L / 2], [0, h + 2.4, e * L / 2], c); } s.box(0, h + 2.5, 0, 0.35, 0.45, L + 1.2, DARK); });
+    if (r() < 0.2) lamps.push({ x: x + Math.cos(a) * 4.4 * (H(x + Math.cos(a) * 20, z + Math.sin(a) * 20) < y ? 1 : -1), y: y + 2.2, z: z + Math.sin(a) * 4.4 * (H(x + Math.cos(a) * 20, z + Math.sin(a) * 20) < y ? 1 : -1), color: scale(WARM, r.range(0.8, 2.6)), size: 0.45 }); };
+  const jetty = (x, z, a, len) => S.at(x, 0, z, a, (s) => { s.box(0, 2, -len / 2, 4, 0.35, len, WOOD); for (let q = 3; q < len; q += 6) for (const e of [-1, 1]) s.box(e * 1.7, -7, -q, 0.35, 9.8, 0.35, DARK); });
+  for (const [cx, cz, dx, dz, n] of [[-2700, -400, -1, 0, 46], [-2300, 2100, 0, 1, 30], [900, 2800, 0, 1, 26], [600, -2500, 0, -1, 30], [4000, -3000, 0, -1, 18], [4700, 4000, 0, 1, 18]]) { // villages at the heads of the coves
+    for (let i = 0; i < n * 3 && n; i++) { const o = r.range(-230, 230), x0 = cx + (dz ? o : -dx * 300), z0 = cz + (dx ? o : -dz * 300), k = shore(x0, z0, dx, dz); if (k == null) continue; const inl = r.range(12, 130); house(dx ? k + dx * inl : x0, dz ? k + dz * inl : z0, (dx ? 0 : Math.PI / 2) + r.range(-0.15, 0.15)); }
+    for (const o of [-60, 90]) { const x0 = cx + (dz ? o : -dx * 300), z0 = cz + (dx ? o : -dz * 300), k = shore(x0, z0, dx, dz); if (k != null) jetty(dx ? k + dx * 10 : x0, dz ? k + dz * 10 : z0, dx ? (dx < 0 ? Math.PI / 2 : -Math.PI / 2) : (dz > 0 ? 0 : Math.PI), 48); }
+  }
+  // the anchorage wharf: godowns, crane, fuel tanks, flag mast
+  const wz = -900, wx = shore(-1800, wz, -1, 0) ?? -3300; S.at(wx + 30, 0, wz + 20, 0, (s) => s.box(0, -20, 0, 84, 22.6, 250, STONE)); crane(S, wx + 66, 2.6, wz - 40, 1.4, 17); crane(S, wx + 66, 2.6, wz + 55, 1.9, 15);
+  for (let i = 0; i < 4; i++) { const z = wz - 72 + i * 48, x = wx + 30; used.push([x, z, 40]); S.at(x, 2.6, z, 0, (s) => { s.box(0, 0, 0, 20, 8, 40, LIME); s.gable(0, 8, 0, 20, 4.5, 40, TILE); for (let q = -1; q <= 1; q++) s.box(10.05, 0, q * 12, 0.15, 5, 4, DARK); }); } lamps.push({ x: wx + 60, y: 8, z: wz + 20, color: scale(WARM, 3), size: 0.6 }, { x: wx + 60, y: 8, z: wz - 80, color: scale(WARM, 2), size: 0.5 });
+  for (let i = 0; i < 4; i++) { const x = wx + 22 + (i % 2) * 27, z = wz + 103 + (i >> 1) * 26; S.at(x, 2.6, z, 0, (s) => { s.cyl(0, 0, 0, 11, 11, 11, 20, STEEL); s.cyl(0, 11, 0, 11, 1, 1.6, 20, STEEL); }); }
+  // pagoda on the southern headland and watch towers
+  const best = (cx, cz, R) => { let b = [cx, cz, -9]; for (let i = 0; i < 600; i++) { const x = cx + r.range(-R, R), z = cz + r.range(-R, R), y = H(x, z); if (y > b[2] && y < 130) b = [x, z, y]; } return b; };
+  { const [x, z, y] = best(3000, 3950, 450); S.at(x, y - 1.5, z, 0.3, (s) => { let w = 9, h = 0; for (let i = 0; i < 7; i++) { s.cyl(0, h, 0, w / 2, w / 2 * 0.97, 5, 8, LIME); s.cyl(0, h + 4.6, 0, w / 2 + 1.5, w / 2 * 0.8, 1.3, 8, TILE); h += 5.6; w *= 0.9; } s.cyl(0, h, 0, 0.5, 0.05, 6, 6, DARK); }); }
+  for (const [cx, cz] of [[4300, 1900], [3500, -1650], [2100, 2250]]) { const [x, z, y] = best(cx, cz, 170); S.at(x, y - 1, z, r.range(0, 6), (s) => { for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { s.beam([a * 2.2, 0, b * 2.2], [a * 1.3, 9, b * 1.3], 0.16, WOOD); s.beam([a * 2.2, 0, b * 2.2], [a === b ? -a * 1.3 : a * 1.3, 9, a === b ? b * 1.3 : -b * 1.3], 0.08, WOOD); } s.box(0, 9, 0, 3.6, 1.1, 3.6, WOOD); s.gable(0, 11.4, 0, 3.6, 1.3, 3.6, TILE); for (const e of [-1, 1]) s.box(e * 1.6, 10, 1.6, 0.15, 1.5, 0.15, WOOD); }); }
+  // fishing junks: a fleet off the entrance, some inside, all at anchor or drifting with patched sails
+  const junks = [[5750, 1040], [5560, 1190], [5880, 1260], [5380, 1080], [5690, 1420], [6050, 1390], [5230, 1290], [5950, 1010], [6350, 1450], [5700, 90], [5480, -90], [5900, -160], [5300, 130], [6150, -330], [7300, 1650], [7500, -300], [5080, 1080], [2900, 2300], [3050, 2480], [-2300, -300], [-2380, 120], [-2250, 520], [900, 2500], [620, -2150], [450, -2050]];
+  junks.forEach(([x, z], i) => { if (H(x, z) < -2.5) junk(F, lamps, x, z, 0.35 + r.range(-0.5, 0.5), i > 17 ? 0 : r.range(0.5, 1), r); });
+  for (const [x, z] of [[1700, 500], [-1300, -300], [1500, -900]]) mooring(F, x, z); danBuoy(F, lamps, 3000, 250, [0.8, 0.1, 0.05], 5); danBuoy(F, lamps, 5000, 900, [0.1, 0.6, 0.2], 6);
+  // fish-trap stakes in the shallows
+  for (const [cx, cz] of [[-1500, 1700], [2700, 2700], [1700, -2350]]) for (let i = 0; i < 44; i++) { const t = i / 44, x = cx + t * 260, z = cz + Math.sin(t * 5) * 40, y = H(x, z); if (y < -0.3 && y > -14) S.beam([x, y, z], [x + r.range(-0.4, 0.4), r.range(1.2, 2.8), z], 0.09, WOOD); }
+  return {};
+}
+const scale = (c, k) => c.map((v) => v * k);
+/** returns (x,z,dx,dz) => coordinate along the march direction where land starts, or null */
+function coastFinder(T) { return (x, z, dx, dz) => { if (T.heightAt(x, z) > 0) return null; for (let d = 0; d < 1900; d += 4) if (T.heightAt(x + dx * d, z + dz * d) > 0.4) return dx ? x + dx * d : z + dz * d; return null; }; }
+function shoreN(T, x, z) { for (let d = 0; d < 1500; d += 5) if (T.heightAt(x, z - d) < 0.3) return z - d; return null; }
+function crane(S, x, y, z, a, h) { S.at(x, y, z, a, (s) => { for (const e of [-1, 1]) for (const f of [-1, 1]) s.beam([e * 2.4, 0, f * 2.4], [e * 1.2, h * 0.55, f * 1.2], 0.22, STEEL); s.box(0, h * 0.55, 0.8, 3.4, 3, 4.4, STEEL); const t = [0, h * 1.35, -h * 0.85]; for (const e of [-1, 1]) { s.beam([e, h * 0.6, -1], t, 0.17, STEEL); s.beam([e * 0.8, h * 0.55 + 3, 1.5], [0, h * 0.95, 0.5], 0.14, STEEL); } for (let i = 1; i < 6; i++) s.beam([1 - i / 6, h * (0.6 + 0.125 * i), -1 - (h * 0.85 - 1) * i / 6], [-1 + i / 6, h * (0.6 + 0.125 * i), -1 - (h * 0.85 - 1) * i / 6], 0.1, STEEL); s.beam([0, h * 0.95, 0.5], t, 0.07, DARK); s.beam(t, [0, h * 0.3, t[2]], 0.06, DARK); s.box(0, h * 0.24, t[2], 0.8, 0.9, 0.8, DARK); }); }
+function wreck(S, w, r) { // hulk resting on the bottom: main deck near the tide line, upperworks and masts above it
+  S.at(w.x, 0, w.z, w.heading, (s) => {
+    const L = w.length, b = w.beam / 2, k = -9, d = 2.6, R2 = [0.13, 0.062, 0.036];
+    s.hull([[-L * 0.5, 0.15, d + 3, k], [-L * 0.44, b * 0.5, d + 2.4, k], [-L * 0.34, b * 0.92, d + 1.9, k], [-L * 0.3, b, d, k], [L * 0.08, b, d - 0.5, k], [L * 0.3, b, d - 1, k], [L * 0.42, b * 0.8, d - 0.6, k], [L * 0.5, b * 0.35, d + 0.4, k]], RUST, R2);
+    s.box(0, d - 0.6, L * 0.04, w.beam * 0.72, 3.4, L * 0.16, R2); s.box(0, d + 2.8, 0, w.beam * 0.6, 2.5, L * 0.07, RUST); s.box(0, d + 5.3, 0, w.beam * 0.7, 0.25, L * 0.08, R2); for (const e of [-1, 1]) for (const z of [-3, 3]) s.beam([e * w.beam * 0.3, d + 5.3, z], [e * w.beam * 0.3, d + 6.6, z], 0.07, RUST);
+    s.cyl(0, d + 2.5, L * 0.08, 1.7, 1.5, 9, 14, DARK, false); s.cyl(2.2, d + 2.8, L * 0.045, 0.35, 0.35, 2.4, 7, RUST); s.cyl(-2.2, d + 2.8, L * 0.045, 0.35, 0.35, 2.4, 7, RUST);
+    for (const [z, h] of [[-L * 0.27, 17 + r() * 5], [L * 0.27, 15 + r() * 5]]) { const lean = r.range(-1.4, 1.4); s.beam([0, d - 1, z], [lean, d + h, z], 0.27, DARK); s.beam([lean * 0.6 - 2.4, d + h * 0.62, z], [lean * 0.6 + 2.4, d + h * 0.62, z], 0.13, DARK); const bz = z > 0 ? -1 : 1; s.beam([0, d + 1.4, z + bz * 0.6], [r.range(-3, 3), d + h * r.range(0.3, 0.62), z + bz * 10], 0.15, DARK); s.beam([0, d + 1.4, z - bz * 0.6], [r.range(-4, 4), d + 2 + r() * 5, z - bz * 8], 0.13, DARK); for (const e of [-1, 1]) { s.beam([lean * 0.9, d + h * 0.92, z], [e * b * 0.95, d, z + 3], 0.035, DARK); s.beam([lean * 0.9, d + h * 0.92, z], [e * b * 0.95, d, z - 3], 0.035, DARK); } }
+    for (const z of [-L * 0.2, -L * 0.12, L * 0.18]) s.box(0, d - 0.6, z, w.beam * 0.45, 1, L * 0.06, R2); for (let i = 0; i < 12; i++) if (r() < 0.7) s.beam([(i % 2 ? 1 : -1) * b * 0.97, d - 0.5, -L * 0.28 + i * L * 0.05], [(i % 2 ? 1 : -1) * b * (0.95 + r() * 0.1), d + 1, -L * 0.28 + i * L * 0.05 + r.range(-0.3, 0.3)], 0.05, RUST);
+  }, r.range(-0.04, 0.04), w.list); }
+function mooring(F, x, z) { F.anchor = [x, z, 5]; F.cyl(x, -1, z, 1.7, 1.7, 2.1, 12, RUST); F.cyl(x, 1.1, z, 1.75, 1.2, 0.35, 12, DARK); F.beam([x - 0.4, 1.3, z], [x + 0.4, 2, z], 0.1, DARK); }
+function danBuoy(F, lamps, x, z, color, period) { F.anchor = [x, z, 4]; F.cyl(x, -1, z, 1.3, 1.1, 1.8, 10, STEEL); for (let i = 0; i < 4; i++) { const a = i * 1.57; F.beam([x + Math.cos(a), 0.8, z + Math.sin(a)], [x + Math.cos(a) * 0.3, 4, z + Math.sin(a) * 0.3], 0.07, DARK); } F.box(x, 4, z, 0.7, 0.6, 0.7, DARK); lamps.push({ x, y: 4.9, z, color: scale(color, 5), size: 0.5, blink: [period, 0.22, x * 0.13 % 1], anchor: [x, z, 4] }); }
+function yole(F, x, z, a, r) { F.anchor = [x, z, 7]; F.at(x, 0, z, a, (s) => { s.hull([[-3.4, 0.1, 1.2, -0.3], [-2, 0.9, 0.85, -0.5], [0.5, 1.2, 0.7, -0.5], [2.6, 0.7, 0.8, -0.4], [3.2, 0.15, 1.05, -0.2]], WOOD, DARK); if (r() < 0.7) s.beam([0, 0.3, -0.8], [0, 5.6, -0.6], 0.08, WOOD); }); }
+function gateVessel(F, lamps, x, z, a, k = 1) { F.anchor = [x, z, 40]; F.at(x, 0, z, a, (s) => { s.hull([[-20, 0.2, 5, -2], [-16, 3, 4.2, -3], [-6, 4.2, 3, -3], [10, 4.2, 2.8, -3], [18, 2.6, 3.4, -2]], STEEL, WOOD); for (const e of [-2, 2]) s.beam([e, 3.5, -18], [e, 6, -24], 0.3, DARK); s.box(0, 2.9, 5, 5, 3, 9, STEEL); s.box(0, 5.9, 2.5, 4, 2.4, 3.4, STEEL); s.cyl(0, 5.9, 7, 0.9, 0.8, 5, 10, DARK); s.beam([0, 3, -7], [0, 15, -7], 0.18, WOOD); s.beam([0, 4, -7], [0, 10, -14], 0.12, WOOD); }, 0, 0, k); lamps.push({ x, y: 9 * k, z, color: scale(WARM, 1.2), size: 0.5, anchor: [x, z, 40] }); }
+function junk(F, lamps, x, z, a, sail, r) { // three-masted coaster / two-masted fishing junk with battened lugsails
+  const k = r.range(0.7, 1.15), HUL = [0.11, 0.07, 0.042], sc = [[0.2, 0.1, 0.06], [0.24, 0.17, 0.1], [0.13, 0.085, 0.06]][Math.floor(r() * 3)]; F.anchor = [x, z, 18 * k];
+  F.at(x, 0, z, a, (s) => {
+    s.hull([[-10.5, 1.5, 3.3, 0.4], [-8, 2.4, 2.4, -0.8], [-3, 3, 1.6, -1.3], [3, 3.1, 1.6, -1.3], [7, 2.9, 2.7, -1], [10.5, 2.2, 4.2, 0.6]], HUL, WOOD); s.box(0, 1.6, 4.5, 3.6, 2.3, 5, WOOD); for (let i = 0; i < 5; i++) { const q = -0.5 + i * 0.25; s.quad([q * 4.4, 4.3 - q * q * 3, 1.6], [(q + 0.25) * 4.4, 4.3 - (q + 0.25) ** 2 * 3, 1.6], [(q + 0.25) * 4.4, 4.3 - (q + 0.25) ** 2 * 3, 7.6], [q * 4.4, 4.3 - q * q * 3, 7.6], [0.16, 0.13, 0.08]); }
+    s.box(0, 3, 10.6, 0.4, 3, 0.5, DARK);
+    for (const [mz, h, w] of [[-6.6, 9.5, 4.4], [-0.6, 14.5, 7.6], [8, 8, 3.4]]) { s.beam([0, 1, mz], [0.2, h + 1, mz], 0.13, WOOD); if (!sail) { s.box(0, 3, mz + w * 0.2, 0.5, 0.7, w * 1.05, sc); continue; }
+      const n = 7, top = h * (0.35 + 0.65 * sail), sw = r.range(0.35, 0.7), P = (i, e) => { const t = i / n, ww = w * (1 - 0.2 * t + 0.1 * Math.sin(t * 3)), f = e * ww - ww * 0.22, lift = e * t * h * 0.16; return [Math.sin(sw) * f + 0.35 * Math.sin(e * 3.14) , 3 + t * (top - 3) + lift, mz + Math.cos(sw) * f]; };
+      for (let i = 0; i < n; i++) { const tone = sc.map((v) => v * r.range(0.75, 1.2)); for (let e = 0; e < 3; e++) s.quad(P(i, e / 3), P(i, (e + 1) / 3), P(i + 1, (e + 1) / 3), P(i + 1, e / 3), tone); s.beam(P(i, 0), P(i, 1), 0.06, DARK); } s.beam(P(n, 0), P(n, 1), 0.09, WOOD); }
+  }, 0, 0, k); if (r() < 0.45) lamps.push({ x: x + Math.sin(a) * -7 * k, y: 5 * k, z: z + Math.cos(a) * 7 * k, color: scale(WARM, r.range(1.2, 2.6)), size: 0.4, anchor: [x, z, 18 * k] }); }

@@ -1,0 +1,23 @@
+[
+  {
+    "name": "Water drop 3b - Physically based wet surfaces",
+    "author": "Sebastien Lagarde",
+    "url": "https://seblagarde.wordpress.com/2013/04/14/water-drop-3b-physically-based-wet-surfaces/",
+    "license": "unknown",
+    "usedFor": "Porosity-driven darkening and gloss change of wet paint, wood and steel on the player submarine"
+  },
+  {
+    "name": "Biplanar mapping",
+    "author": "Inigo Quilez",
+    "url": "https://iquilezles.org/articles/biplanar/",
+    "license": "unknown",
+    "usedFor": "Projection of the tileable weathering noise on the hull without UVs"
+  },
+  {
+    "name": "three.js bumpmap_pars_fragment (perturbNormalArb, after Morten Mikkelsen 2010)",
+    "author": "three.js authors",
+    "url": "https://raw.githubusercontent.com/mrdoob/three.js/dev/src/renderers/shaders/ShaderChunk/bumpmap_pars_fragment.glsl.js",
+    "license": "MIT",
+    "usedFor": "Screen-space bump from procedural height (weld seams, planks, rivets)"
+  }
+]

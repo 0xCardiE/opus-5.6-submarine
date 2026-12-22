@@ -1,0 +1,31 @@
+<!doctype html><meta charset="utf-8"><title>landscape bench</title>
+<!-- ?scenario=scapa|namkwan|conterosso|... &map=1 (chart from above) &at=x,y,z&brg=deg&pitch=deg&fov=.. (view from a place) &flare=x,y,z,strength &full=1 (real sky + ocean) -->
+<script type="importmap">{"imports":{"three":"../vendor/three.module.js","three/utils":"../vendor/BufferGeometryUtils.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { SCENARIOS } from '../src/world/scenarios.js'; import { createTerrain } from '../src/world/terrain.js'; import { SHIP_TYPES } from '../src/core/shipdata.js';
+const q = new URLSearchParams(location.search), s = SCENARIOS.find((e) => e.id === (q.get('scenario') || 'scapa')), t = createTerrain(s);
+if (q.get('map')) {
+  const N = 1000, c = document.createElement('canvas'), W = 2 * (+q.get('half') || (t.isOpenSea ? 6000 : 11000)), g = c.getContext('2d'), [ox, oz] = (q.get('c') || '0,0').split(',').map(Number); c.width = c.height = N; document.body.style.cssText = 'margin:0;background:#111'; c.style.height = '100vh'; document.body.append(c);
+  const im = g.createImageData(N, N), H = (x, z) => t.heightAt(x, z);
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const x = (i / N - .5) * W + ox, z = (j / N - .5) * W + oz, h = H(x, z), k = (j * N + i) * 4; let r, gg, b; if (h > 0) { const sh = 1 + (h - H(x - 30, z - 30)) * .04; r = (90 + h * .3) * sh; gg = (110 + h * .2) * sh; b = 70 * sh; } else { const f = Math.min(1, -h / 45), band = Math.floor(-h / 5) % 2 * 10; r = 120 - 100 * f; gg = 180 - 130 * f + band; b = 210 - 90 * f + band; } im.data[k] = r; im.data[k + 1] = gg; im.data[k + 2] = b; im.data[k + 3] = 255; } g.putImageData(im, 0, 0);
+  const P = (x, z) => [((x - ox) / W + .5) * N, ((z - oz) / W + .5) * N]; g.strokeStyle = '#fff'; for (const l of t.outline) { g.beginPath(); l.forEach((p, i) => g[i ? 'lineTo' : 'moveTo'](...P(...p))); g.stroke(); }
+  g.font = '11px sans-serif'; const ship = (e, L, col) => { const [x, y] = P(e.x, e.z); g.save(); g.translate(x, y); g.rotate(e.heading); g.fillStyle = col; const k = Math.max(5, L / W * N); g.fillRect(-1.5, -k / 2, 3, k); g.beginPath(); g.arc(0, -k / 2, 2, 0, 7); g.fill(); g.restore(); g.fillText(e.name || 'YOU', x + 5, y + 3); };
+  for (const e of s.ships) { ship(e, SHIP_TYPES[e.type].length, e.isTarget ? '#f33' : '#fd4'); if (e.route) { g.strokeStyle = '#fd48'; g.beginPath(); [...e.route, e.route[0]].forEach((p, i) => g[i ? 'lineTo' : 'moveTo'](...P(p.x, p.z))); g.stroke(); } } ship(s.player, 67, '#0ff');
+  for (const o of s.objectives) if (o.escape) { g.strokeStyle = '#0f8'; g.beginPath(); g.arc(...P(o.escape.x, o.escape.z), o.escape.r / W * N, 0, 7); g.stroke(); } g.fillStyle = '#fff'; for (const m of t.markers) g.fillText(m.name, ...P(m.x, m.z)); window.__ready = true;
+} else {
+  const { bench } = await import('./harness.js');
+  bench(async (ctx) => {
+    const cam = ctx.camera, at = (q.get('at') || `${s.player.x},6.6,${s.player.z}`).split(',').map(Number), b = q.get('brg') ? +q.get('brg') * Math.PI / 180 : s.player.heading, p = (+q.get('pitch') || 0) * Math.PI / 180;
+    if (!q.get('cam')) { cam.position.set(...at); cam.lookAt(at[0] + Math.sin(b) * Math.cos(p) * 100, at[1] + Math.sin(p) * 100, at[2] - Math.cos(b) * Math.cos(p) * 100); }
+    const { WAVES_GLSL } = await import('../src/core/waves.js'), { FOG_GLSL } = await import('../src/core/env.js'), { createLandscape } = await import('../src/world/landscape.js');
+    let sky = null, sea = null; const focus = new THREE.Vector3(); if (q.get('full')) { sky = (await import('../src/render/atmosphere.js')).createAtmosphere(ctx); ctx.scene.add(sky.group); sky.setPreset(q.get('env') || s.env); sea = (await import('../src/render/ocean.js')).createOcean(ctx); ctx.scene.add(sea.group); }
+    const g = new THREE.CircleGeometry(16000, 96, 0, 6.2832); g.rotateX(-Math.PI / 2); // stand-in water
+    const w = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: { ...ctx.env.uniforms, ...ctx.waves.uniforms }, vertexShader: 'varying vec3 p; void main(){ vec4 w=modelMatrix*vec4(position,1.); p=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }', fragmentShader: WAVES_GLSL + FOG_GLSL + 'varying vec3 p; void main(){ vec3 d,n; float j; float r=length(p-cameraPosition); skWaves(p.xz,r*.02,d,n,j); n=normalize(mix(n,vec3(0.,1.,0.),smoothstep(200.,3000.,r)*.9)); vec3 v=normalize(p-cameraPosition),q=reflect(v,n); q.y=abs(q.y); float f=.02+.98*pow(1.-max(dot(-v,n),0.),5.); vec3 c=mix(uWaterDeep*2.,skSky(q),f); c+=uKeyColor*pow(max(dot(q,uKeyDir),0.),200.)*.7; gl_FragColor=vec4(skFog(c,p),1.); }' })); if (!sea) ctx.scene.add(w);
+    const land = createLandscape(ctx, s, t); ctx.scene.add(land.group); window.__land = land;
+    if (q.get('flare')) { const f = q.get('flare').split(',').map(Number); ctx.env.uniforms.uFlarePos.value.set(f[0], f[1] || 250, f[2]); ctx.env.uniforms.uFlareColor.value.set(1, .95, .8).multiplyScalar(f[3] || 3); }
+    const world = { t: 0, scenario: s, player: { ...s.player, x: s.player.x + (q.get('full') ? 9e4 : 0) }, ships: [], flares: [], torpedoes: [], depthCharges: [], shells: [], alert: +q.get('alert') || 0 };
+    return (dt, tt) => { world.t = tt; w.position.set(cam.position.x, 0, cam.position.z); land.update(dt, world); focus.set(cam.position.x, 0, cam.position.z); sky?.update(dt, world, focus); sea?.update(dt, world); };
+  }, { env: s.env, fov: 50, noLights: !!q.get('full') });
+}
+</script>

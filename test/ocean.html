@@ -1,0 +1,40 @@
+<!doctype html><meta charset="utf-8"><title>ocean bench</title>
+<script type="importmap">{"imports":{"three":"../vendor/three.module.js","three/utils":"../vendor/BufferGeometryUtils.js"}}</script>
+<script type="module">
+// ?env=..&cam=..&look=..&fov=..&t=40  &ships=0  &boom=1 (explosions)  &fire=1  &spot=1  &flare=1  &depth=13 (player)  &rain=1  &speed=5  &atm=1 (real atmosphere)
+import * as THREE from 'three';
+import { bench } from './harness.js';
+import { applyEnv } from '../src/core/env.js';
+import { createOcean } from '../src/render/ocean.js';
+import { SHIP_TYPES } from '../src/core/shipdata.js';
+const A = new URLSearchParams(location.search).get('atm') ? await import('../src/render/atmosphere.js') : null;
+bench((ctx) => {
+  const { scene, env, waves, bus, camera, q } = ctx, on = (k, d = 0) => +(q.get(k) ?? d), sea = createOcean(ctx); scene.add(sea.group); window.__sea = sea; window.__ctx = ctx;
+  if (on('rain')) env.uniforms.uRain.value = 1;
+  const atm = A?.createAtmosphere(ctx); if (atm) scene.add(atm.group);
+  const mat = applyEnv(new THREE.MeshStandardMaterial({ color: 0x5a6266, roughness: .7 }), env);
+  const hullMesh = (L, B, D, fb, H) => { // simple ship-shaped lump
+    const s = new THREE.Shape(), n = 24; for (let i = 0; i <= n; i++) { const t = 1 - 2 * i / n; s.lineTo(B / 2 * (t > 0 ? 1 - t ** 2.6 : 1 - .45 * t ** 4), t * L / 2); } for (let i = n; i >= 0; i--) { const t = 1 - 2 * i / n; s.lineTo(-B / 2 * (t > 0 ? 1 - t ** 2.6 : 1 - .45 * t ** 4), t * L / 2); }
+    const g = new THREE.Group(), e = new THREE.ExtrudeGeometry(s, { depth: D + fb, bevelEnabled: false }); e.rotateX(-Math.PI / 2); e.translate(0, -D, 0); g.add(new THREE.Mesh(e, mat));
+    const box = (w, h, d, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(0, y + h / 2, z); g.add(m); };
+    if (H > 0) { box(B * .7, H * .35, L * .18, fb, 0); box(B * .3, H * .3, B * .3, fb + H * .35, L * .04); box(.5, H * .8, .5, fb, -L * .28); box(.5, H * .7, .5, fb, L * .3); } scene.add(g); g.rotation.order = 'YXZ'; return g; };
+  const mk = (id, type, x, z, heading, speed) => { const T = SHIP_TYPES[type]; return { id, type, x, z, heading, speed, length: T.length, beam: T.beam, draft: T.draft, height: T.height, state: 'cruise', fire: 0, sink: null, light: null, m: hullMesh(T.length, T.beam, T.draft, T.freeboard, T.height - T.freeboard) }; };
+  const sp = on('speed', 5), depth = on('depth', 0), T0 = +(q.get('t') || 0);
+  const w = { t: 0, player: { x: 0, z: sp * T0, depth, heading: 0, speed: sp, scope: depth > 4 ? 1 : 0 }, torpedoes: [], flares: [], ships: on('ships', 1) ? [
+    mk('a', 'cargo', 160, -300, 1.2, 4.5), mk('b', 'destroyer', -260 + 0, -420, 2.2, 10), mk('c', 'tanker', 500, -1300, -1.4, 5), mk('d', 'carrier', -500, -2600, 1.5, 9), mk('e', 'corvette', 80, -900, 1.8, 7)] : [] };
+  if (q.get('still')) for (const s of w.ships) s.speed = 0;
+  for (const s of w.ships) { s.x -= Math.sin(s.heading) * s.speed * T0; s.z += Math.cos(s.heading) * s.speed * T0; }
+  if (on('ships', 1)) { w.torpedoes.push({ id: 1, x: 20, z: 15 * T0 - 260, heading: .12, speed: 15, depth: 3, alive: true }); w.torpedoes[0].x -= Math.sin(.12) * 15 * T0; }
+  const sub = hullMesh(67, 5.4, 4, 1.7, 0); { const t = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.9, 3.4, 20), mat); t.position.set(0, 3.2, 0); t.scale.z = 1.8; if (!q.get('notower')) sub.add(t); }
+  if (on('fire')) { w.ships[0].fire = 1; w.ships[2].fire = .8; } if (on('spot')) w.ships[1].light = { yaw: on('syaw', 2.75), pitch: -.045, on: true };
+  if (on('flare')) { env.uniforms.uFlarePos.value.set(150, 180, -500); env.uniforms.uFlareColor.value.set(6, 5.6, 4.6); }
+  window.__w = w; let boom = on('boom') ? T0 - on('boom') : 1e9;
+  return (dt, t) => {
+    for (const s of w.ships) { s.x += Math.sin(s.heading) * s.speed * dt; s.z -= Math.cos(s.heading) * s.speed * dt; const p = waves.hullPose(s.x, s.z, s.heading, s.length, s.beam); s.m.position.set(s.x, p.y, s.z); s.m.rotation.set(p.pitch, -s.heading, -p.roll); }
+    for (const s of w.torpedoes) { s.x += Math.sin(s.heading) * s.speed * dt; s.z -= Math.cos(s.heading) * s.speed * dt; }
+    const P = w.player; P.z -= P.speed * dt; const p = waves.hullPose(P.x, P.z, 0, 67, 6); sub.position.set(P.x, p.y - depth, P.z); sub.rotation.set(p.pitch, 0, -p.roll);
+    if (t > boom) { boom = 1e9; bus.emit('depthChargeExplode', { pos: { x: -40, y: -30, z: -110 } }); bus.emit('shellSplash', { pos: { x: 25, y: 0, z: -80 }, kind: 'deck' }); bus.emit('torpedoHit', { pos: { x: 60, y: 0, z: -190 } }); sea.addFoam(0, -60, 10, 1); }
+    atm?.update(dt, w, camera.position); sea.update(dt, w);
+  };
+}, { env: 'tropic', cam: [0, 6.6, 0], look: [0, 4, -100], fov: 60, noLights: !!A });
+</script>

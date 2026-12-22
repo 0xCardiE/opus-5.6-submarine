@@ -1,0 +1,6 @@
+[{"name":"Pristine Major Minor Grid (filtered line technique)","author":"Ben Golus","url":"https://gist.github.com/bgolus/3a561077c86b5bfead0d6cc521097bae","license":"Unlicense / CC0 (as stated by the author)","usedFor":"Anti-aliased plate seams, rivets, planks and rails that fade to average coverage"},
+{"name":"Value noise derivatives (quintic interpolation)","author":"Inigo Quilez","url":"https://iquilezles.org/articles/morenoise/","license":"unknown","usedFor":"Noise interpolation for rust, dirt and paint"},
+{"name":"Shokaku-class aircraft carrier","author":"Wikipedia contributors","url":"https://en.wikipedia.org/wiki/Sh%C5%8Dkaku-class_aircraft_carrier","license":"CC BY-SA 4.0","usedFor":"Reference dimensions and layout"},
+{"name":"HMS Royal Oak (08)","author":"Wikipedia contributors","url":"https://en.wikipedia.org/wiki/HMS_Royal_Oak_(08)","license":"CC BY-SA 4.0","usedFor":"Reference dimensions and layout"},
+{"name":"SS Conte Rosso","author":"Wikipedia contributors","url":"https://en.wikipedia.org/wiki/SS_Conte_Rosso","license":"CC BY-SA 4.0","usedFor":"Reference dimensions"},
+{"name":"Flower-class corvette","author":"Wikipedia contributors","url":"https://en.wikipedia.org/wiki/Flower-class_corvette","license":"CC BY-SA 4.0","usedFor":"Reference layout"}]

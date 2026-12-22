@@ -1,0 +1,5 @@
+[
+  {"name":"Designing Sound, Practical 31: Explosions (Pure Data patches)","author":"Andy Farnell","url":"https://mitp-content-server.mit.edu/books/content/sectbyfn/books_pres_0/8375/designing_sound.zip/practical31.html","license":"unknown","usedFor":"Layered explosion structure (blast, fireball, shockwave, pressure wave) re-implemented in JavaScript in src/audio/bank.js"},
+  {"name":"reverbGen","author":"adelespinasse","url":"https://github.com/adelespinasse/reverbGen","license":"Apache-2.0","usedFor":"Idea for generated impulse responses: decaying noise, fade-in and a low-pass that closes along the tail (own code in src/audio/dsp.js)"},
+  {"name":"engine-sound-generator","author":"Antonio-R1","url":"https://github.com/Antonio-R1/engine-sound-generator","license":"MIT","usedFor":"Idea of an engine built from individual ignition pulses that feed exhaust resonances (own code for the diesel loop in src/audio/bank.js)"}
+]

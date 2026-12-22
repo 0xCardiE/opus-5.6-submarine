@@ -1,0 +1,7 @@
+[
+  {"name":"Simple fog shader (closed-form point light in-scattering)","author":"Isaac Dykeman","url":"https://ijdykeman.github.io/graphics/simple_fog_shader","license":"unknown","usedFor":"Analytic haze around the cabin lamps (inscat in src/models/interior/material.js)"},
+  {"name":"In-scattering for spot lights","author":"Hubert Olejnik, after Miles Macklin's in-scattering demo","url":"https://umbc1ok.github.io/posts/my-first-post","license":"unknown","usedFor":"Form of the in-scattering integral and its guard against a zero denominator"},
+  {"name":"Distance functions","author":"Inigo Quilez","url":"https://iquilezles.org/articles/distfunctions/","license":"unknown","usedFor":"Ellipsoid and capsule distance fields that shape the crew figures (src/models/interior/crew.js)"},
+  {"name":"Reflector.js (three.js examples)","author":"three.js authors","url":"https://raw.githubusercontent.com/mrdoob/three.js/dev/examples/jsm/objects/Reflector.js","license":"MIT","usedFor":"Mirror camera with oblique near plane for the bilge water (src/models/interior/water.js)"},
+  {"name":"Importance Sampling of Area Lights in Participating Media (equi-angular sampling)","author":"Christopher Kulla, Marcos Fajardo","url":"https://fpsunflower.github.io/ckulla/data/sketch01_importance_sampling_v2.pdf","license":"unknown","usedFor":"Equiangular samples for the shadowed light shaft of the hanging lamp"}
+]

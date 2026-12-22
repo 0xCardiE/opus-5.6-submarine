@@ -1,0 +1,22 @@
+<!doctype html><meta charset="utf-8"><link rel="icon" href="data:,"><title>Silent Killer - sound bench</title>
+<style>body{background:#0b1216;color:#cfe;font:14px system-ui;margin:16px;max-width:1300px}button{margin:2px;background:#18303a;color:#dff;border:1px solid #35606c;padding:5px 9px;border-radius:4px;cursor:pointer}button:hover{background:#27505e}label{display:inline-block;width:230px;margin:4px 10px 4px 0}input[type=range]{width:130px;vertical-align:middle}h3{margin:14px 0 4px;color:#8bc}#sheet canvas{margin:3px}</style>
+<h2>Sound bench</h2><button id="on"><b>Unlock audio</b></button><button id="stop">stop()</button><button id="pause">pause</button> <span id="info"></span>
+<h3>State</h3><div id="state"></div><h3>Bus events</h3><div id="ev"></div><h3>Raw sounds</h3><div id="raw"></div><div id="sheet"></div>
+<script type="module">
+import { Bus } from '../src/core/bus.js'; import { createAudio } from '../src/audio/audio.js'; import { RECIPES } from '../src/audio/bank.js'; import { KN } from '../src/core/math.js';
+import * as lab from './audio-lab.js';
+window.lab = lab; const $ = (i) => document.getElementById(i), headless = new URLSearchParams(location.search).has('lab');
+if (!headless) {
+  const bus = new Bus(), A = window.audio = createAudio({ bus }), world = window.world = lab.makeWorld({}, { ships: [lab.ship(1, 'destroyer', 400, -500, 0), lab.ship(2, 'cargo', -600, -500, 0)] }), p = world.player, view = { mode: 'menu', bearing: 0, timeScale: 1 };
+  const btn = (to, t, f) => { const b = document.createElement('button'); b.textContent = t; b.onclick = () => { A.unlock(); f(b); }; to.append(b); };
+  const sl = (t, a, b, v, f) => { const l = document.createElement('label'), o = document.createElement('span'), i = document.createElement('input'); i.type = 'range'; i.min = a; i.max = b; i.step = 'any'; i.value = v; o.textContent = `${t} ${v} `; i.oninput = () => { o.textContent = `${t} ${(+i.value).toFixed(2)} `; f(+i.value); }; l.append(o, i); $('state').append(l); };
+  $('on').onclick = () => A.unlock(); $('stop').onclick = () => A.stop(); let ps = false; $('pause').onclick = () => A.setPaused(ps = !ps);
+  for (const m of ['menu', 'bridge', 'gun', 'periscope', 'control']) btn($('state'), m, () => { view.mode = m; const s = m === 'bridge' || m === 'gun'; p.surfaced = p.diesel = s; p.depth = s ? 0 : 13; }); btn($('state'), 'silent running', (b) => { p.silent = !p.silent; b.style.color = p.silent ? '#fc6' : ''; }); $('state').append(document.createElement('br'));
+  sl('volume', 0, 1, 0.8, (v) => A.setVolume(v)); sl('alert', 0, 3, 0, (v) => { world.alert = Math.round(v); }); sl('telegraph', 0, 7, 5, (v) => { p.telegraph = Math.round(v); }); sl('speed kn', 0, 18, 9.7, (v) => { p.speed = v * KN; }); sl('depth', 0, 240, 0, (v) => { p.depth = v; }); sl('flooding', 0, 1, 0, (v) => { p.flooding = v; }); sl('hull', 0, 1, 1, (v) => { p.hull = v; }); sl('scope', 0, 1, 0, (v) => { p.scope = v; });
+  sl('destroyer kn', 0, 34, 0, (v) => { world.ships[0].speed = v * KN; }); sl('destroyer range', 20, 4000, 640, (v) => { Object.assign(world.ships[0], { x: v * 0.62, z: -v * 0.78 }); }); sl('freighter kn', 0, 11, 0, (v) => { world.ships[1].speed = v * KN; }); sl('freighter range', 20, 4000, 780, (v) => { Object.assign(world.ships[1], { x: -v * 0.77, z: -v * 0.64 }); }); sl('view bearing', 0, 6.28, 0, (v) => { view.bearing = v; });
+  for (const [k, s] of Object.entries(lab.EVENTS)) if (s.ev) btn($('ev'), k, () => bus.emit(s.ev[0][1], s.ev[0][2])); for (const w of [true, false]) btn($('ev'), w ? 'victory' : 'defeat', () => { A.stop(); setTimeout(() => bus.emit('missionEnd', { won: w }), 700); });
+  for (const k in RECIPES) if (!RECIPES[k].loop) btn($('raw'), k, () => A.play(k, { gain: 0.5, dest: A.mixer.ui, rate: 1 }));
+  let l = performance.now(); const go = (n) => { const dt = (n - l) / 1000; l = n; world.t += dt; A.update(dt, world, view); if (A.context) $('info').textContent = `${A.context.state}  voices ${A.mixer.voices.size}  sounds baked ${A.bank.cache.size}`; requestAnimationFrame(go); }; requestAnimationFrame(go);
+}
+window.__ready = true;
+</script>

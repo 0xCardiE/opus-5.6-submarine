@@ -1,0 +1,6 @@
+[
+  { "name": "Realistic smoke lighting with 6-way lighting in VFX Graph", "author": "Mathieu Muller (Unity)", "url": "https://unity.com/blog/engine-platform/realistic-smoke-with-6-way-lighting-in-vfx-graph", "license": "unknown", "usedFor": "Channel layout of the baked six-way lit smoke and spray flipbooks (src/fx/bake.js); method only, no code" },
+  { "name": "fBM", "author": "Inigo Quilez", "url": "https://iquilezles.org/articles/fbm/", "license": "unknown", "usedFor": "Octave gain and detuned lacunarity advice for the procedural noise (src/fx/bake.js, src/fx/surface.js); method only, no code" },
+  { "name": "In-scattering for spot lights", "author": "Hubert Olejnik, after Miles Macklin", "url": "https://umbc1ok.github.io/posts/my-first-post", "license": "unknown", "usedFor": "Idea of closed-form in-scattering for the searchlight beams (src/fx/surface.js); own derivation, no code" },
+  { "name": "The Effects of Nuclear Weapons, chapter II (online copy)", "author": "S. Glasstone, P. J. Dolan", "url": "https://abomb1.org/nukeffct/enw77b2.html", "license": "unknown", "usedFor": "Order of spray dome, column and fall-back surge in the water columns (src/fx/effects.js)" }
+]

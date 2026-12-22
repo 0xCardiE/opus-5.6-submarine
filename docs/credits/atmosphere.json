@@ -1,0 +1,7 @@
+[
+  { "name": "Auroras", "author": "nimitz (@stormoid)", "url": "https://www.shadertoy.com/view/XtGGRt", "license": "unknown in the ports read; Shadertoy default is CC BY-NC-SA 3.0", "usedFor": "Aurora curtains: triNoise2d footprint, march and colour ramp. Read through the ports https://gist.github.com/makisho/cfe20d80537384af26fa67bf76189576 and https://godotshaders.com/shader/aurora-sky-shader/" },
+  { "name": "Aurora sky shader (Godot port)", "author": "BluePhoenix1", "url": "https://godotshaders.com/shader/aurora-sky-shader/", "license": "CC0", "usedFor": "Idea of fewer, jittered steps in the aurora march" },
+  { "name": "three.js Sky.js (cloud slab)", "author": "three.js authors", "url": "https://github.com/mrdoob/three.js/blob/dev/examples/jsm/objects/Sky.js", "license": "MIT", "usedFor": "Curved cloud shell intersection, dual-lobe phase, powder and multiple-scatter terms, limb-darkened sun disc" },
+  { "name": "Real-time dreamy Cloudscapes with Volumetric Raymarching", "author": "Maxime Heckel", "url": "https://blog.maximeheckel.com/posts/real-time-cloudscapes-with-volumetric-raymarching/", "license": "unknown", "usedFor": "Structure of the cloud march: Beer-Lambert light march and dithered start offset" },
+  { "name": "Better Fog", "author": "Inigo Quilez", "url": "https://iquilezles.org/articles/fog/", "license": "unknown", "usedFor": "Sun-tinted haze idea in skSky" }
+]
