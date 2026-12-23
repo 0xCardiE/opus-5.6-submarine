@@ -16,6 +16,7 @@ export class Env {
       uWaterDeep: V(), uWaterScatter: V(),
       uCamUnder: F(),                                            // 1 when the camera is below the sea surface
       uUnderFog: { value: new THREE.Vector4(...UNDER_FOG) },     // under water: extinction rgb (1/m), loss of light with depth (1/m)
+      uBoomPos: V(), uBoomCol: V(),                              // under-water explosion: place, colour * strength (only the outside camera sees it)
       uFlareDir: V(), uFlareColor: V(), uFlarePos: V(),          // star shell / big fire point light for custom shaders
     };
     this.exposure = 1; this.set('tropic');
@@ -36,14 +37,17 @@ export class Env {
 export const FOG_GLSL = SKY_GLSL + /* glsl */`
 #ifndef SK_FOG
 #define SK_FOG
-uniform float uFogDensity, uCamUnder; uniform vec3 uWaterDeep, uWaterScatter; uniform vec4 uUnderFog;
+uniform float uFogDensity, uCamUnder; uniform vec3 uWaterDeep, uWaterScatter; uniform vec4 uUnderFog; uniform vec3 uBoomPos, uBoomCol;
 float skDeep(float y){ return uUnderFog.w>0.?.07+.93*exp(uUnderFog.w*min(y,0.)):1.; }   // light left at height y (negative = below the sea)
 vec3 skMurk(vec3 dir){ vec3 c=mix(uWaterDeep,uWaterScatter,clamp(.45+dir.y*.7,0.,1.)); if(uUnderFog.w>0.) c=mix(c,dot(c,vec3(.25,.45,.3))*vec3(.16,1.15,1.5),.55)*(.55+.9*smoothstep(-.7,.9,dir.y)); // blue-green, brighter towards the surface
   return c*skDeep(cameraPosition.y+dir.y*30.); }
+// light of an under-water explosion: scattered towards the eye along a view ray (closed form of 1/r^2), and falling on a surface
+vec3 skBoomRay(vec3 dir, float far){ if(uBoomCol.g<=0.) return vec3(0.); vec3 c=uBoomPos-cameraPosition; float b=dot(c,dir), h=sqrt(max(dot(c,c)-b*b,0.)+2.); return uBoomCol*(atan((far-b)/h)+atan(b/h))/h*exp(-h*.045)*exp(-uUnderFog.rgb*1.3*length(c)); }
+vec3 skBoomLit(vec3 p, vec3 n){ if(uBoomCol.g<=0.) return vec3(0.); vec3 l=uBoomPos-p; float d=length(l); l/=d; return uBoomCol*(max(dot(l,n)*.85+.15,0.)+.05)*4200./(d*d+60.)*exp(-uUnderFog.rgb*d*1.2); }
 vec3 skFog(vec3 col, vec3 wp){
   vec3 v=wp-cameraPosition; float d=length(v); vec3 dir=v/max(d,1e-3);
   if(uCamUnder>.5){
-    return mix(skMurk(dir),col*mix(1.,skDeep(wp.y),.8),exp(-uUnderFog.rgb*d));
+    return mix(skMurk(dir),col*mix(1.,skDeep(wp.y),.8),exp(-uUnderFog.rgb*d))+skBoomRay(dir,d);
   }
   float hav=max(0.,(wp.y+cameraPosition.y)*.5);
   float a=1.-exp(-d*uFogDensity*exp(-hav/140.)); a*=a*.35+.65;

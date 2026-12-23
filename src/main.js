@@ -102,7 +102,7 @@ class Game {
     this.sub = createSubmarine(sc.boat, this.ctx, { emblem: { sc7: 'horseshoe', scapa: 'bull' }[sc.id] ?? null, number: null }); this.scene.add(this.sub.group);
     for (const s of this.world.ships) this.addShip(s);
     this.fx.reset?.(); this.airfx.reset?.(); this.pendingMode = null; this.view.mode = 'menu'; this.ocean.reset?.(); this.fx.setShipModels?.(this.ships); this.fx.setSubmarine?.(this.sub); this.hud.setTerrain?.(this.terrain);
-    this.view.bearing = this.world.player.heading; this.view.pitch = -2 * DEG; this.zoomTarget = this.view.zoom = 1; this.wantScope = this.world.player.depth > 5; this.scale = 1; this.paused = false; this.endT = 0; this.wet = 0; this.shake = 0; this.damageFlash = 0; this.controlYaw = this.controlPitch = 0;
+    this.view.bearing = this.world.player.heading; this.view.pitch = -2 * DEG; this.zoomTarget = this.view.zoom = 1; this.wantScope = this.world.player.depth > 5; this.scale = 1; this.paused = false; this.endT = 0; this.wet = 0; this.shake = this.kick = this.kickV = this.jerk = this.pulse = 0; this.damageFlash = 0; this.controlYaw = this.controlPitch = 0;
     if (this.wantScope) this.sim.cmd.setScope(true);
     this.setMode(this.world.player.depth < SUB.bridgeMaxDepth ? 'bridge' : 'control', true);
     this.sub.update(0, this.world.player); this.warm(); this.state = 'play'; this.input.enabled = true; this.hud.setPaused?.(false); this.hud.showGame(); this.fade.v = 0; this.fadeIn(); this.canvas.focus({ preventScroll: true });
@@ -174,10 +174,10 @@ class Game {
     const b = this.bus, me = () => this.world?.player, dist = (pos) => (me() ? Math.hypot(pos.x - me().x, pos.z - me().z, (pos.y || 0) + me().depth) : 1e9);
     b.on('depthChargeExplode', (e) => { const d = e.distance ?? dist(e.pos), k = clamp(1.35 - d / 130); this.shake = Math.max(this.shake, k * k * 1.3); });
     b.on('playerDamaged', (e) => { this.damageFlash = Math.max(this.damageFlash, clamp(0.25 + e.amount * 2.5, 0, 0.9)); this.shake = Math.max(this.shake, 0.7); this.scale = 1; });
-    b.on('torpedoHit', (e) => { this.shake = Math.max(this.shake, clamp(0.5 - dist(e.pos) / 5000)); this.scale = Math.min(this.scale, 1); });
-    b.on('shipExplosion', (e) => { this.shake = Math.max(this.shake, clamp(0.8 - dist(e.pos) / 4500)); });
-    b.on('gunFired', (e) => { if (e.ship && e.dir) e.ship.gunBearing = Math.atan2(e.dir.x, -e.dir.z); if (e.owner === 'player') { const a = this.sub?.anchors.gunMuzzle; if (a) { a.getWorldPosition(this.tmp); e.pos = { x: this.tmp.x, y: this.tmp.y, z: this.tmp.z }; } this.shake = Math.max(this.shake, 0.45); this.sub?.recoil?.(); } });
-    b.on('flakFired', (e) => { const a = this.sub?.anchors.flakMuzzle; if (a && e.pos) { a.getWorldPosition(this.tmp); e.pos.x = this.tmp.x; e.pos.y = this.tmp.y; e.pos.z = this.tmp.z; } this.sub?.flakRecoil?.(); if (this.view.mode === 'flak') this.shake = Math.max(this.shake, 0.085); });
+    b.on('torpedoHit', (e) => { this.shake = Math.max(this.shake, clamp(0.62 - dist(e.pos) / 5200)); this.pulse = Math.max(this.pulse || 0, clamp(1 - dist(e.pos) / 3600)); this.scale = Math.min(this.scale, 1); });
+    b.on('shipExplosion', (e) => { this.shake = Math.max(this.shake, clamp(0.85 - dist(e.pos) / 4500)); this.pulse = clamp(1.3 - dist(e.pos) / 4500); });
+    b.on('gunFired', (e) => { if (e.ship && e.dir) e.ship.gunBearing = Math.atan2(e.dir.x, -e.dir.z); if (e.owner === 'player') { const a = this.sub?.anchors.gunMuzzle; if (a) { a.getWorldPosition(this.tmp); e.pos = { x: this.tmp.x, y: this.tmp.y, z: this.tmp.z }; } this.shake = Math.max(this.shake, 0.45); this.kickV = (this.kickV || 0) + 0.6; this.sub?.recoil?.(); } });
+    b.on('flakFired', (e) => { const a = this.sub?.anchors.flakMuzzle; if (a && e.pos) { a.getWorldPosition(this.tmp); e.pos.x = this.tmp.x; e.pos.y = this.tmp.y; e.pos.z = this.tmp.z; } this.sub?.flakRecoil?.(); if (this.view.mode === 'flak') { this.shake = Math.max(this.shake, 0.11); this.jerk = Math.min(1.6, (this.jerk || 0) + 1); } });
     b.on('bombExplode', (e) => { const k = clamp(1.3 - (e.distance ?? dist(e.pos)) / 160); this.shake = Math.max(this.shake, k * k * 1.3); }); b.on('airTorpedoHit', () => { this.shake = 1.4; });
     b.on('aircraftSighted', () => { this.scale = 1; }); b.on('aircraftAttack', () => { this.scale = 1; });
     b.on('torpedoFired', () => { this.shake = Math.max(this.shake, 0.14); });
@@ -243,7 +243,10 @@ class Game {
       cam.rotation.set(v.pitch + pitch * (v.zoom > 2 ? 0.25 : 1), -v.bearing, roll);
     }
     if (this.shake > 0.002) { const s = this.shake, n = (f, o) => Math.sin(t * f + o) * Math.sin(t * f * 0.37 + o * 2.1), z = 1 / Math.sqrt(v.zoom); cam.rotateX(n(47, 1) * 0.022 * s * z); cam.rotateY(n(53, 4) * 0.018 * s * z); cam.rotateZ(n(41, 7) * 0.03 * s); cam.position.y += n(61, 3) * 0.06 * s; }
-    this.shake *= Math.exp(-dt * 2.2);
+    // recoil: the deck gun throws the view up and it settles; the flak gun hammers the shoulder, but the sight stays on the aim point
+    if (this.kickV || this.kick) { for (let k = 0, n = Math.min(8, Math.ceil(dt / 0.012)), e = Math.min(dt / (n || 1), 0.012); k < n; k++) { this.kickV += (-(this.kick || 0) * 70 - this.kickV * 11) * e; this.kick = (this.kick || 0) + this.kickV * e; } if (Math.abs(this.kick) + Math.abs(this.kickV) < 1e-4) this.kick = this.kickV = 0; if (v.mode === 'gun') { cam.rotateX(this.kick); cam.position.y += this.kick * 0.9; } }
+    if (this.jerk > 0.01) { if (v.mode === 'flak') { cam.updateMatrixWorld(); const m = cam.matrixWorld.elements; cam.position.x += m[8] * 0.011 * this.jerk; cam.position.y += m[9] * 0.011 * this.jerk; cam.position.z += m[10] * 0.011 * this.jerk; } this.jerk *= Math.exp(-dt * 16); }
+    this.shake *= Math.exp(-dt * 2.2); this.pulse = (this.pulse || 0) * Math.exp(-dt * 7);
     v.eyeX = cam.position.x; v.eyeY = cam.position.y; v.eyeZ = cam.position.z; cam.fov = v.fov / DEG; cam.near = v.mode === 'periscope' ? 1.2 : v.mode === 'menu' ? 1 : v.mode === 'outside' ? 0.5 : v.mode === 'flak' ? 0.14 : 0.28; OutsideCamera.fog(this.env, v.mode === 'outside'); cam.updateProjectionMatrix(); cam.updateMatrixWorld(true);
     const under = cam.position.y < this.waves.heightAt(cam.position.x, cam.position.z) - 0.05; this.env.uniforms.uCamUnder.value = under ? 1 : 0;
     if (under) this.wet = 1; else this.wet = Math.max(0, this.wet - dt * 0.3); this.under = under;
@@ -277,7 +280,7 @@ class Game {
   }
   draw() {
     const v = this.view, ctl = v.mode === 'control' && this.state !== 'menu'; this.renderer.info.reset();
-    const P = this._pp || (this._pp = {}); P.scope = v.mode === 'periscope' ? 1 : 0; P.wet = ctl ? 0 : v.mode === 'periscope' ? Math.max(smoothstep(0, 1, this.wet), 0.95 * (1 - (this.world.player.systems?.periscope ?? 1))) : v.mode === 'outside' && !this.under ? 0.45 * smoothstep(0.3, 1, this.wet) : 0; P.damage = this.damageFlash; P.fade = this.fade.v; P.under = !ctl && this.under ? 1 : 0; P.night = ctl ? 0 : this.env.uniforms.uNight.value; P.exposure = ctl ? this.interior.exposure || 1 : this.env.exposure; if (v.mode === 'outside' && P.under) P.exposure *= OutsideCamera.exposure(this.env, -this.camera.position.y); P.blur = this.paused ? 0.6 : 0; P.grain = ctl || P.night > 0.5 ? 0.022 : 0.014;
+    const P = this._pp || (this._pp = {}); P.scope = v.mode === 'periscope' ? 1 : 0; P.wet = ctl ? 0 : v.mode === 'periscope' ? Math.max(smoothstep(0, 1, this.wet), 0.95 * (1 - (this.world.player.systems?.periscope ?? 1))) : v.mode === 'outside' && !this.under ? 0.45 * smoothstep(0.3, 1, this.wet) : 0; P.damage = this.damageFlash; P.fade = this.fade.v; P.under = !ctl && this.under ? 1 : 0; P.night = ctl ? 0 : this.env.uniforms.uNight.value; P.exposure = ctl ? this.interior.exposure || 1 : this.env.exposure * (1 + (0.12 + 0.2 * P.night) * (this.pulse || 0)); if (v.mode === 'outside' && P.under) P.exposure *= OutsideCamera.exposure(this.env, -this.camera.position.y); P.blur = this.paused ? 0.6 : 0; P.shock = this.fx.deep.shock; if (ctl) P.shock.w = 0; P.grain = ctl || P.night > 0.5 ? 0.022 : 0.014;
     if (ctl) this.post.render(this.interior.scene, this.interior.camera, this.time, P); else this.post.render(this.scene, this.camera, this.time, P);
   }
   autoScale(raw) { // drop the resolution when the machine cannot hold ~45 fps

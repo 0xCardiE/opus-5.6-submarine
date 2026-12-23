@@ -23,10 +23,10 @@ export class Post {
       gl_FragColor=vec4(texture2D(b,vUv).rgb+c*k,1.); }`, { t: { value: null }, b: { value: null }, px: { value: new THREE.Vector2() }, k: { value: 0.85 } });
     this.u = {
       t: { value: null }, bloomT: { value: null }, exposure: { value: 1 }, bloom: { value: 0.05 }, time: { value: 0 }, aspect: { value: 1 },
-      scope: { value: 0 }, wet: { value: 0 }, grain: { value: 0.03 }, vignette: { value: 0.35 }, damage: { value: 0 }, fade: { value: 1 }, under: { value: 0 }, night: { value: 0 }, blur: { value: 0 },
+      scope: { value: 0 }, wet: { value: 0 }, grain: { value: 0.03 }, vignette: { value: 0.35 }, damage: { value: 0 }, fade: { value: 1 }, under: { value: 0 }, night: { value: 0 }, blur: { value: 0 }, shock: { value: new THREE.Vector4() }, // shock: centre uv, radius, strength
     };
     this.mOut = quad(/* glsl */`
-      varying vec2 vUv; uniform sampler2D t, bloomT; uniform float exposure,bloom,time,aspect,scope,wet,grain,vignette,damage,fade,under,night,blur;
+      varying vec2 vUv; uniform sampler2D t, bloomT; uniform float exposure,bloom,time,aspect,scope,wet,grain,vignette,damage,fade,under,night,blur; uniform vec4 shock;
       float h(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
       // ACES fit by Stephen Hill
       vec3 aces(vec3 c){ const mat3 A=mat3(.59719,.07600,.02840,.35458,.90834,.13383,.04823,.01566,.83777); const mat3 B=mat3(1.60475,-.10208,-.00327,-.53108,1.10813,-.07276,-.07367,-.00605,1.07602);
@@ -46,11 +46,12 @@ export class Post {
         if(wet>.01){ vec2 e=vec2(.0025,0.); float w0=water(c); off=vec2(water(c+e)-w0,water(c+e.yx)-w0)*.06*smoothstep(0.,.3,wet); }
         if(scope>.5) uv=.5+(uv-.5)*(1.-.05*(r/R)*(r/R));            // slight barrel
         if(under>.5) off+=vec2(sin(time*1.7+c.y*14.),cos(time*1.3+c.x*12.))*.0016;
+        float sk=0.; if(shock.w>0.){ vec2 d=(vUv-shock.xy)*vec2(aspect,1.); float l=length(d), w=.012+shock.z*.055, b=(l-shock.z)/w; sk=exp(-b*b)*step(l,shock.z+w*2.5); off-=d/max(l,1e-3)*vec2(1./aspect,1.)*sk*b*shock.w*1.5; sk*=shock.w*11.; } // pressure front: bends the light like a lens
         uv+=off;
         float ca=(scope>.5?.0022:.0008)*(r*r)/(R*R); vec2 dir=(vUv-.5);
         vec3 col=vec3(texture2D(t,uv+dir*ca).r,texture2D(t,uv).g,texture2D(t,uv-dir*ca).b);
         vec3 bl=texture2D(bloomT,uv).rgb; col=mix(col,bl*.45,clamp(bloom+blur+wet*.25,0.,.9));
-        col*=exposure; col=aces(col);
+        col*=exposure*(1.+sk*(.6+uv.y*.6)); col=aces(col);
         float l=dot(col,vec3(.2126,.7152,.0722)); col=mix(col,mix(vec3(l),col,.86)*vec3(.97,1.,1.03),night*.6);
         col*=1.-vignette*smoothstep(.35,1.15,r);
         col=pow(max(col,0.),vec3(1./2.2));

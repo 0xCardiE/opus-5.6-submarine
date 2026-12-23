@@ -87,6 +87,7 @@ export class Wakes {
       void main(){ vec2 pw=texelW(vW), f0=vec2(sin(vA.z),-cos(vA.z)), dd=pw-vA.xy; vec2 vQ=vec2(dot(dd,vec2(-f0.y,f0.x)),dot(dd,f0)); float t=clamp(vQ.y/(vB.x*.5),-1.2,1.2); float bw=vB.y*.5*(t>0.?1.-pow(min(abs(t),1.),2.6):1.-.45*pow(min(abs(t),1.),4.));
         float d=abs(vQ.x)-bw; d=max(d,(abs(t)-1.)*vB.x*.5); vec4 n=texture2D(tFoam,pw*.03+vec2(uT*.004,0.)), m=texture2D(tFoam,pw*.011-vec2(0.,uT*.006)); float e=(n.b+m.a-1.);
         float w=.35+.10*vB.z+vB.y*.012; float ff=exp(-max(d+e*w*1.6,0.)/w)*(.5+.7*smoothstep(0.,5.,vB.z))*(.55+m.b*.9);
+        float sk=texture2D(tFoam,vec2((vQ.y+uT*vB.z*.8)*.020,d*.16+vA.z)).b*.6+texture2D(tFoam,vec2((vQ.y+uT*vB.z*.8)*.055,d*.42)).a*.5; ff*=mix(1.,clamp((sk-.30)*2.6,.10,1.25),smoothstep(.15,w*1.1,d+.35)*smoothstep(.5,4.,vB.z)*.9+.1); // drawn out along the hull by the flow: streaks, not a painted band
         gl_FragColor=vec4(ff,exp(-max(d,0.)/(w*3.))*.5,0.,0.)*vB.w; }` });
     this.meshes = [[tg, this.mTrail], [sg, this.mSplat], [hg, this.mHull]].map(([g, m]) => { const x = new THREE.Mesh(g, m); x.frustumCulled = false; g.instanceCount = 0; this.scene.add(x); return x; });
     this.spl = Array.from({ length: SPL }, () => ({ on: false, x: 0, z: 0, r0: 0, r1: 0, str: 0, age: 0, life: 1, kind: 0, seed: 0 })); this.next = 0; this.frame = 0;

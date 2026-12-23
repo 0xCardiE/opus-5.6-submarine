@@ -58,7 +58,7 @@ export function createHUD(root, { bus, actions = {} } = {}) {
   bus?.on('message', say);
   const objKey = (o) => o.id + o.state + o.text; let objSig = '';
   function layout(m) {
-    W = root.clientWidth || innerWidth; H = root.clientHeight || innerHeight; mode = m; U = clamp(Math.min(H / 720, W / 1160), .86, 2.4); root.style.setProperty('--u', U + 'px'); root.dataset.mode = m; const D = Math.min(H * .37, W * .245), k = m === 'control' ? 1.16 : 1;
+    W = root.clientWidth || innerWidth; H = root.clientHeight || innerHeight; mode = m; U = clamp(Math.min(H / 720, W / 1160), .86, 2.4); root.style.setProperty('--u', U + 'px'); root.dataset.mode = m; const room = m === 'control', D = room ? Math.min(H * .37, W * .245) : Math.min(H * .29, W * .185), k = room ? 1.16 : .82; // small instruments wherever the player looks at the sea
     layout.D = D; layout.T = Math.min(H * .19, W * .117) * k; layout.G = Math.min(H * .215, W * .132) * k; layout.P = layout.T + layout.G + 4 * U; layout.Ph = 112 * layout.P / 288; left.style.width = D + 'px'; right.style.width = layout.P + 'px'; layout.E = 52 * U;
   }
   function slow(world, view) { // text plates, ~8 Hz

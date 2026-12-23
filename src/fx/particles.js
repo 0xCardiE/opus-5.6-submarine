@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { FOG_GLSL } from '../core/env.js';
 import { GRID } from './bake.js';
-export const K = { SMOKE: 0, JET: 1, MIST: 2, FLAME: 3, GLOW: 4, STREAK: 5, CHUTE: 6 };
+export const K = { SMOKE: 0, JET: 1, MIST: 2, FLAME: 3, GLOW: 4, STREAK: 5, CHUTE: 6, FROTH: 7 };   // FROTH: a swarm of air bubbles under water
 export const MAX_FIRES = 6;
 const VS = FOG_GLSL + /* glsl */`
 attribute vec4 i0,i1,i2,i3,i4,i5;
@@ -22,11 +22,14 @@ void main(){
   }
   vec3 wp=P+off; vQ=q; vCol=i2; vMisc=vec4(i4.x,i3.z,i3.w,i4.y);
   float under=i4.w; float a=i2.a*(under==uCamUnder?1.:0.);
-  if(i4.x<3.5) a*=smoothstep(size*.35,size*1.5+.6,dist);           // never blind the camera, saves overdraw
+  if(i4.x<3.5||i4.x>6.5) a*=smoothstep(size*.35,size*1.5+.6,dist);           // never blind the camera, saves overdraw
   vCol.a=a;
   float g=${GRID}.; vCell=vec4(mod(i3.x,g),floor(i3.x/g),mod(i3.y,g),floor(i3.y/g));
   cR=cL=cT=cD=cF=cB=vec3(0.);
-  if(i4.x<3.5||i4.x>5.5){
+  if(under>.5&&(i4.x<3.5||i4.x>5.5)){ // below the surface: soft light from above, and the flash of a depth charge
+    vec3 w=uWaterScatter*vec3(14.,3.3,3.0)+uKeyColor*.014; cT+=w*1.25; cR+=w*.55; cL+=w*.55; cF+=w*.6; cB+=w*.5; cD+=w*.16;
+    if(uBoomCol.g>0.){ vec3 l=uBoomPos-P; float d2=dot(l,l); addL(l/sqrt(d2+1.),uBoomCol*700./(d2+30.+size*size)); cF+=uBoomCol*60./(d2+30.); }
+  } else if(i4.x<3.5||i4.x>5.5){
     vec3 n=i5.xyz; float nl=length(n), wrapK=mix(1.,.30+.70*smoothstep(-.8,.7,dot(n,uKeyDir)/max(nl,.01)),min(nl,1.));
     addL(uKeyDir,uKeyColor*1.05*wrapK);
     vec3 zen=skSky(vec3(0.,1.,0.)), hor=skSky(normalize(vec3(-F_.x,.12,-F_.z))), hor2=skSky(normalize(vec3(F_.x,.12,F_.z)));
@@ -58,6 +61,13 @@ void main(){
     else emi=fire(b.a*heat*1.5-max(0.,.25-heat*.2))*al*step(.01,heat);
   } else if(kind<4.5){ float r=length(vQ); float q=max(0.,1.-r); float g=.22*q*q*q+.78*pow(q,7.)*1.6; emi=vCol.rgb*heat*g; al=0.; }
   else if(kind<5.5){ float g=exp(-vQ.x*vQ.x*5.)*smoothstep(1.,.1,abs(vQ.y))*smoothstep(1.,.6,abs(vQ.x)); emi=vCol.rgb*heat*g; }
+  else if(kind>6.5){ // froth: a ragged body of fine foam with single bubbles in and around it, thinner with age
+    vec2 p=vQ; float r=length(p), u=ero; vec2 sd=vec2(vCell.x*3.1+vCell.y*1.7,vCell.y*5.3); vec4 a=texture2D(uSpA,(vec2(floor(mix(1.,6.9,u)),2.+step(4.,vCell.x))+clamp(p*.42+.5,.01,.99))/${GRID}.); float px=fwidth(p.x)+1e-4;
+    float body=smoothstep(.98,.25,r+(.5-a.a)*.5)*mix(.62,.20,sqrt(u)); vec2 bl=vec2(0.);
+    for(int k=0;k<2;k++){ float n=(k==0?4.5:10.)*mix(1.,2.3,u); vec2 g=p*n+sd*float(k+1), c=floor(g), f=fract(g)-.5; vec3 h=fract(sin(vec3(dot(c,vec2(127.1,311.7)),dot(c,vec2(269.5,183.3)),dot(c,vec2(419.2,371.9))))*43758.5453);
+      float R=.08+.26*h.z*h.z*h.z, l=length(f-(h.xy-.5)*(1.-2.*R))/R, e=px*n/R; float on=step(.22+.45*r,h.x*.5+h.y*.5+.18)*smoothstep(1.02,.82,length((c+.5-sd*float(k+1))/n)), aa=clamp(1.6/max(e*3.,1.6),0.,1.);
+      float ring=smoothstep(1.+e,1.-e,l)*(.5+.5*smoothstep(.45,.92,l)), hi=smoothstep(.42,.08,length((f-(h.xy-.5)*(1.-2.*R))/R-vec2(-.28,.38))); bl=max(bl,vec2(ring,hi)*on*mix(.35,1.,aa)); }
+    al=clamp(max(body,bl.x*.85),0.,1.); float t=.5+.5*p.y; vec3 s=cT*(.35+.65*t)+cD*(1.-t)+(cR*(.5+.5*p.x)+cL*(.5-.5*p.x))*.7+cF*.6+cB*.25; lit=s*(.6+.45*a.a+1.1*bl.y+.25*bl.x); }
   else { vec2 p=vQ; float r=length(vec2(p.x,(p.y-.25)*1.15)); float dome=smoothstep(.62,.58,r)*smoothstep(.2,.24,p.y+.05*cos(p.x*24.)); float ln=0.; for(int i=0;i<5;i++){ float x0=(float(i)-2.)*.26; float t=clamp((p.y+.95)/1.17,0.,1.); ln=max(ln,smoothstep(.035,.0,abs(p.x-x0*t))*step(p.y,.24)); }
     al=max(dome*.92,ln*.5); lit=(cT+cR+cL+cF+cB)*.4+cD*(.5+.4*p.x*p.x); }
   float soft=smoothstep(-.02,1.,vY.x/vY.y); if(vMisc.x>3.5) soft=1.;
@@ -106,13 +116,16 @@ export class Particles {
   }
   kill(i) { const l = --this.n; if (i !== l) for (const c of this.cols) c[i] = c[l]; }
   step(dt) {
-    this.nImm = 0; const { x, y, z, vx, vy, vz, age, life, drag, grav, buoy, wind, kind } = this, wx = this.windX, wz = this.windZ;
+    this.nImm = 0; const { x, y, z, vx, vy, vz, age, life, drag, grav, buoy, wind, kind, under, rot } = this, wx = this.windX, wz = this.windZ;
     for (let i = this.n - 1; i >= 0; i--) {
       const t = (age[i] += dt); if (t < 0) continue;
       if (t >= life[i] || (grav[i] > 0 && kind[i] !== 1 && y[i] < -3 && vy[i] < 0)) { this.kill(i); continue; }
       const k = Math.exp(-drag[i] * dt), w = wind[i], gz = wind[i] > 0 ? Math.min(1.25, 0.55 + Math.max(0, y[i]) * 0.006) : 0; // wind grows with height
       const tx = wx * w * gz, tz = wz * w * gz;
       vx[i] = tx + (vx[i] - tx) * k; vz[i] = tz + (vz[i] - tz) * k; vy[i] = vy[i] * k + (buoy[i] / (1 + t * 0.12) - grav[i] * 9.81) * dt;
+      if (under[i] > 0.5) { // eddies: neighbours drift together, the cloud curls instead of growing as a ball
+        const s = 2.1 * Math.min(1, t) * dt, q = rot[i] * 0.25; vx[i] += Math.sin(y[i] * 0.42 + z[i] * 0.23 + t * 0.9 + q) * s; vz[i] += Math.cos(y[i] * 0.37 - x[i] * 0.21 - t * 0.8 + q) * s; vy[i] += Math.sin(x[i] * 0.31 + z[i] * 0.27 + t * 0.6 + q) * s * 0.7;
+        if (y[i] > -0.4 && vy[i] > 0) vy[i] = 0; }
       x[i] += vx[i] * dt; y[i] += vy[i] * dt; z[i] += vz[i] * dt;
     }
   }

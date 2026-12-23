@@ -80,7 +80,7 @@ export function createInterior(ctx) {
     slosh = Math.max(0, slosh - dt * 0.35); const lv = flood > 0.004 ? -0.05 + 0.95 * Math.pow(flood, 0.85) : -0.22; wy = first ? lv : damp(wy, lv, 0.8, dt); water.mesh.visible = wy > -0.045; water.mesh.position.set(0, wy + Math.sin(t * 1.7) * 0.012 * slosh, 0); water.mesh.quaternion.setFromUnitVectors(Y, up); water.u.uSlosh.value = slosh; U.uUp.value.copy(up); U.uWaterY.value = wy > -0.045 ? wy : -1; U.uWet.value = 0.22 + 0.5 * clamp(flood * 2 + low * 0.5 + p.depth / 600);
     LEAKS.forEach((l, i) => { const a = clamp((flood - l.at) * 4 + (low > 0.3 && i < 2 ? low * 0.6 : 0) + (hurt > 0.2 && i === 0 ? 0.6 : 0)); water.u.uLeak.value[i].set(l.o[0] + l.d[0] * 0.9, l.o[2] + l.d[2] * 0.9, a); if (a > 0.02) { const n = a * 420 * dt; for (let q = Math.floor(n + rn()); q > 0; q--) fx.spray(l.o, l.d, 1.5 + a * 2.2); if (rn() < a * 9 * dt) fx.steam(l.o, l.d, 1.0, 0.16 * a); } });
     if (rn() < dt * (1.6 + U.uWet.value * 5)) fx.spawn(2, rn() * 2.4 - 1.2, 2.25, -2.7 + rn() * 3, 0, 0, 0, 1.4, 0.0024);
-    steam = Math.max(0, steam - dt); if (steam > 0) for (const [i, s] of STEAM.entries()) if ((i === 0 || steam > i) && rn() < 42 * dt) fx.steam(s.o, s.d, 2.6, 0.42 * clamp(steam)); 
+    steam = Math.max(0, steam - dt); if (steam > 0) for (const [i, s] of STEAM.entries()) if ((i === 0 || steam > i) && rn() < 52 * dt) fx.steam(s.o, s.d, 4.2, 0.34 * clamp(steam)); 
     if (low > 0.2 && (sparkT -= dt) < 0) { sparkT = 1.5 + rn() * 6; fx.sparks(-1.30, 1.55, -1.45, 14); flick = Math.max(flick, 0.5); }
     fx.update(dt, t, g3, wy);
     // --- captain's head

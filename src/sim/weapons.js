@@ -7,7 +7,7 @@ import { damagePlayer } from './player.js';
 import { torpedoWakeSeen, onExplosion } from './detection.js';
 
 const G = 9.81, ARM = 250, GYRO = 50 * DEG, TORP_TURN = 0.3, STRAIGHT = 32, FIRE_DEPTH = 26, RELOAD = 32, SHOT_GAP = 2.5;   // SHOT_GAP: s between two torpedo orders, so that fast taps cannot empty the tubes
-export const GUN = { v0: 680, reload: 3.6, y: 3.3, fwd: 9, arc: 155 * DEG, slew: 32 * DEG, elev: 14 * DEG };
+export const GUN = { v0: 680, reload: 3.6, y: 3.3, fwd: 9, arc: 155 * DEG, slew: 46 * DEG, elev: 18 * DEG };
 
 export function initWeapons(S) {
   const boat = S.pl.boat, year = parseInt((String(S.scenario.date).match(/\b(19\d\d)\b/) || [0, 1942])[1], 10);

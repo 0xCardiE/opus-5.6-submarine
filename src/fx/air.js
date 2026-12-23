@@ -14,9 +14,10 @@ const Q = {
   engine: preset({ life: 6.5, s0: 1.5, s1: 8, sp: 0.62, col: [0.085, 0.08, 0.076], a: 0.34, fi: 0.02, fo: 0.2, drag: 1.4, buoy: 0.5, soft: 0.01, spin: 0.12 }),
   burn: preset({ life: 11, s0: 1.1, s1: 13, sp: 0.66, col: [0.045, 0.042, 0.04], a: 0.78, fi: 0.02, fo: 0.3, drag: 1.3, buoy: 0.9, heat: 1.2, cool: 3.2, soft: 0.01, spin: 0.1 }),
   fire: preset({ kind: K.FLAME, life: 0.55, s0: 1.5, s1: 2.3, sp: 0.5, col: [0.06, 0.05, 0.04], a: 0.95, fi: 0.12, fo: 0.4, drag: 1.2, buoy: 1, wind: 0, heat: 1.15, soft: 0.01 }),
+  brass: preset({ kind: K.STREAK, life: 0.9, s0: 0.0045, s1: 0.0045, col: [1, 0.70, 0.30], a: 1, fi: 0, fo: 0.7, drag: 0.1, grav: 1, wind: 0, heat: 1.1, cool: 0, tr: 0.005, push: 0 }),   // spent cases
   puff: preset({ life: 3.4, s0: 0.7, s1: 3.6, sp: 0.45, col: [0.12, 0.118, 0.115], a: 0.55, fi: 0.02, fo: 0.15, drag: 1.6, buoy: 0.2, soft: 0.01 }),
   bit: preset({ life: 1.7, s0: 0.5, s1: 2.6, sp: 0.6, col: [0.2, 0.19, 0.18], a: 0.5, fi: 0.02, fo: 0.2, drag: 1.5, buoy: 0.2, soft: 0.01 }),
-  gun: preset({ life: 0.7, s0: 0.1, s1: 0.8, sp: 0.6, col: [0.4, 0.38, 0.35], a: 0.07, fi: 0.05, fo: 0.2, drag: 2.4, buoy: 0.3, soft: 0.01, push: 0.8 }),
+  gun: preset({ life: 1.1, s0: 0.1, s1: 1.1, sp: 0.6, col: [0.4, 0.38, 0.35], a: 0.12, fi: 0.05, fo: 0.2, drag: 2.4, buoy: 0.3, soft: 0.01, push: 0.8 }),
 };
 
 export function createAirFX(ctx) {
@@ -97,13 +98,15 @@ export function createAirFX(ctx) {
     } fish.count = n; fish.visible = n > 0; if (n) fish.instanceMatrix.needsUpdate = true; if (wet.size > 24) wet.clear();
     // tracers
     const zoom = Math.tan(cam.fov * Math.PI / 360) / 0.466; for (const s of w.flakShells || []) {
-      const v = Math.hypot(s.vx, s.vy, s.vz) || 1, d = Math.hypot(s.x - camP.x, s.y - camP.y, s.z - camP.z); if (d < 7) continue; const len = Math.min(8.5, (s.age ?? 1) * v * 0.45), wd = Math.max(0.055, d * 0.0013 * zoom), ux = s.vx / v * len, uy = s.vy / v * len, uz = s.vz / v * len, dim = clamp(1.25 - (s.age ?? 0) * 0.35, 0.5, 1);
-      ps.now(K.STREAK, s.x - ux, s.y - uy, s.z - uz, wd, 1, 0.62, 0.24, 1, 15 * dim, ux, uy, uz, 0); ps.now(K.GLOW, s.x, s.y, s.z, wd * 7, 1, 0.5, 0.18, 1, 2.6 * dim);
+      const v = Math.hypot(s.vx, s.vy, s.vz) || 1, d = Math.hypot(s.x - camP.x, s.y - camP.y, s.z - camP.z); if (d < 7) continue; const len = Math.min(8.5, (s.age ?? 1) * v * 0.45), wd = Math.max(0.07, d * 0.0017 * zoom), ux = s.vx / v * len, uy = s.vy / v * len, uz = s.vz / v * len, dim = clamp(1.25 - (s.age ?? 0) * 0.35, 0.5, 1);
+      ps.now(K.STREAK, s.x - ux, s.y - uy, s.z - uz, wd, 1, 0.62, 0.24, 1, 19 * dim, ux, uy, uz, 0); ps.now(K.GLOW, s.x, s.y, s.z, wd * 8, 1, 0.5, 0.18, 1, 2.6 * dim);
     }
     if (gunAt) { // read here, not in the event: main.js moves the point to the muzzle of the model in its own listener
-      gunP.x = gunAt.x; gunP.y = gunAt.y; gunP.z = gunAt.z; gunAt = null; if (R() < 0.6) ps.spawn(Q.gun, gunP.x + gunP.dx, gunP.y + gunP.dy, gunP.z + gunP.dz, gunP.dx * 9, gunP.dy * 9 + 0.5, gunP.dz * 9, gunOwn ? 0.7 : 1.3);
+      gunP.x = gunAt.x; gunP.y = gunAt.y; gunP.z = gunAt.z; gunAt = null; if (gunOwn) { const m = cam.matrixWorld.elements, i = ps.spawn(Q.brass, camP.x + m[0] * 0.2 - m[8] * 0.75 - m[4] * 0.16, camP.y + m[1] * 0.2 - m[9] * 0.75 - m[5] * 0.16, camP.z + m[2] * 0.2 - m[10] * 0.75 - m[6] * 0.16, m[0] * rr(1.6, 2.6) + rr(-0.3, 0.3), rr(0.9, 1.9), m[2] * rr(1.6, 2.6) + rr(-0.3, 0.3)); ps.heat[i] *= 1 - 0.85 * env.uniforms.uNight.value; }
+      ps.spawn(Q.gun, gunP.x + gunP.dx, gunP.y + gunP.dy, gunP.z + gunP.dz, gunP.dx * 9, gunP.dy * 9 + 0.5, gunP.dz * 9, gunOwn ? 0.7 : 1.3);
     }
-    if (gunGlow > 0.02) { ps.now(K.GLOW, gunP.x + gunP.dx * 0.5, gunP.y + gunP.dy * 0.5, gunP.z + gunP.dz * 0.5, gunOwn ? 0.2 : 0.55, 1, 0.68, 0.34, 1, (gunOwn ? 1.4 : 3.4) * gunGlow); }
+    if (gunGlow > 0.02) { ps.now(K.GLOW, gunP.x + gunP.dx * 0.5, gunP.y + gunP.dy * 0.5, gunP.z + gunP.dz * 0.5, gunOwn ? 0.34 : 0.7, 1, 0.68, 0.34, 1, (gunOwn ? 1.8 : 3.8) * gunGlow);
+      const L = (gunOwn ? 0.34 : 0.6) * (0.85 + 0.3 * R()) * gunGlow; ps.now(K.STREAK, gunP.x + gunP.dx * L, gunP.y + gunP.dy * L, gunP.z + gunP.dz * L, gunOwn ? 0.05 : 0.12, 1, 0.74, 0.38, 1, 7 * gunGlow, gunP.dx * L, gunP.dy * L, gunP.dz * L, 0); } // tongue of flame
   }
   /** First tick of a mission with planes, still behind the fade: build the planes and compile the shaders now, so the first raid does not cost a frame. */
   function warm(air) {

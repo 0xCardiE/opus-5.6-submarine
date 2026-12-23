@@ -44,6 +44,7 @@ void sweep(vec2 dx, vec2 dy, vec2 m, out vec2 gx, out vec2 gy){
   vec2 e=abs(b)>1e-9?vec2(b,h+r-a):(a>=c?vec2(1.,0.):vec2(0.,1.)); e/=max(length(e),1e-9); gx=e*sqrt(h+r); gy=vec2(-e.y,e.x)*sqrt(max(h-r,1e-10)); }
 float h21(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
 
+vec3 soft(vec3 e, float c){ return e/(1.+max(e.r,max(e.g,e.b))/c); }   // a reflection never gets brighter than its lamp, and rolls off without a hard edge
 // Gaussian-slope sun/lamp BRDF after Bruneton et al. 2010 (Ross et al. 2005): v2 = two-axis slope variance, sl = resolved mean slope, ce = effective visible cosine
 float glint(vec3 V, vec3 L, vec2 sl, float v2, float ce){
   vec3 H=normalize(V+L); if(H.y<.02) return 0.;
@@ -72,7 +73,7 @@ void main(){
   if(wn>0.) fm=texture2D(tNear,nq+.5)*wn;
   if(wn<1.){ vec2 d=vW.xz-uFarO.xy; float a=atan(d.x,-d.y)-uFarO.z; a-=6.2831853*floor(a/6.2831853+.5); vec2 q=vec2(a/uFarO.w,log(max(length(d),1.)/${F(FAR_R0)})/${F(Math.log(FAR_R1 / FAR_R0))});
     if(abs(q.x)<1.&&q.y<1.&&q.y>0.) fm+=textureLod(tFar,vec2(q.x*.5+.5,q.y),0.)*(1.-wn); }
-  float slick=clamp(fm.g,0.,1.), wake=max(fm.r,0.);
+  float slick=clamp(fm.g,0.,1.), wake=1.-exp(-max(fm.r,0.)*1.2);   // never a solid sheet: even thick foam keeps its holes
   // ---- small waves, modulated by drifting gusts
   vec2 wp=vP-uWind*uTime*2.; float gust=texture2D(tFoam,wp*.0011).b*.65+texture2D(tFoam,wp*.0043+.4).a*.35; gust=clamp((gust-.5)*3.2,-1.,1.);
   vec3 am=sqrt(uMss)*(1.+gust*vec3(.15,.35,.55))*(1.-slick*vec3(.35,.55,.6));
@@ -89,7 +90,7 @@ void main(){
     float inwin=smoothstep(.0,.12,dot(T,T)>0.?T.y:0.); float fr=.02+.98*pow(1.-clamp(dot(T,N),0.,1.),5.);
     vec3 thr=skSky(normalize(vec3(T.x,max(T.y,.02),T.z)))*1.05+kc*(8.*pow(max(dot(T,uKeyDir),0.),180.)+.35*pow(max(dot(T,uKeyDir),0.),12.));
     vec3 tir=mur*(.8+.9*smoothstep(-.2,.5,sl.x*uKeyDir.x+sl.y*uKeyDir.z)); col=mix(tir,thr*vec3(.75,.95,1.),inwin*(1.-fr)*step(.0001,dot(T,T)));
-    float f=foamPat(vP,dx,dy,wake,px,.6); col=mix(col,(uZenith+uHorizon)*.25+kc*.06,f*.7); gl_FragColor=vec4(skFog(col,vW),1.); return; }
+    float f=foamPat(vP,dx,dy,wake,px,.6); col=mix(col,(uZenith+uHorizon)*.25+kc*.06,f*.7); col+=skBoomLit(vW,-N)*(.04+.3*fr); gl_FragColor=vec4(skFog(col,vW),1.); return; }
 
   // ---- visible-slope statistics: at grazing angles only the wave faces turned to the eye are seen (this darkens and roughens the far sea correctly)
   float sg=sqrt(v2*.5), vh=max(length(V.xz),1e-3); vec2 vd=V.xz/vh; float mu=V.y/vh-dot(sl,vd), t=clamp(mu/sg,-40.,40.);
@@ -123,9 +124,9 @@ void main(){
   float fA=foamPat(vP,ox,oy,cap,px,smoothstep(.3,.9,cap)), fB=foamPat(vW.xz-vec2(vW.x-vP.x,vW.z-vP.y)*.7,ox,oy,wake,px,smoothstep(.35,1.1,wake)); float foam=clamp(max(max(fA,fB),fS),0.,1.);
   vec3 Nf=normalize(vec3(-sl.x*.8,1.,-sl.y*.8)); vec3 amb=uZenith*.62+uHorizon*.42+fl*.9; vec3 lit=amb+kc*(max(dot(Nf,uKeyDir),0.)*.70+.10)/3.14159;
   // ---- local lights: star shell, burning ships, searchlights
-  vec3 ls=vec3(0.), ld=vec3(0.);
-  if(dot(uFlareColor,uFlareColor)>0.){ vec3 L=uFlarePos-vW; float d=length(L); L/=d; vec3 E=uFlareColor/(1.+d*d/30000.); ls+=E*min(glint(V,L,sl,v2+.0015,ce),40.); ld+=E*max(L.y,0.)/3.14159; }
-  for(int i=0;i<MAXF;i++){ if(float(i)>=uFireN) break; vec3 L=uFireP[i].xyz-vW; float d=length(L); L/=d; vec3 E=vec3(1.,.40,.11)*uFireP[i].w/(1.+sq(d/45.)); ls+=E*min(glint(V,L,sl,v2+.004,ce),20.); ld+=E*(max(L.y,0.)+.05)/3.14159; }
+  vec3 ls=vec3(0.), ld=vec3(0.); float cap2=mix(5.,1.7,uNight);
+  if(dot(uFlareColor,uFlareColor)>0.){ vec3 L=uFlarePos-vW; float d=length(L); L/=d; vec3 E=uFlareColor/(1.+d*d/30000.); float hi=smoothstep(40.,140.,uFlarePos.y), g=glint(V,L,slm,v2+.0015,ce); g*=mix(1.,g/(g+.9),hi); ls+=soft(E*g,cap2); ld+=E*max(L.y,0.)/3.14159*mix(1.,.30,hi); }   // star shell: only the wave faces that mirror it light up, the sea between them stays dark
+  for(int i=0;i<MAXF;i++){ if(float(i)>=uFireN) break; vec3 L=uFireP[i].xyz-vW; float d=length(L); L/=d; vec3 E=vec3(1.,.40,.11)*uFireP[i].w/(1.+sq(d/45.)); ls+=soft(E*glint(V,L,slm,v2+.004,ce),cap2); ld+=E*(max(L.y,0.)+.05)/3.14159; }
   for(int i=0;i<MAXS;i++){ if(float(i)>=uSpotN) break; vec3 L=uSpotP[i].xyz-vW; float d=length(L); L/=d; float c=dot(-L,uSpotD[i]); float sp=smoothstep(.99905,.99965,c)+.05*smoothstep(.985,1.,c); if(sp<=0.) continue; vec3 E=vec3(.95,1.,1.05)*uSpotP[i].w*sp/(1.+sq(d/500.)); ls+=E*min(glint(V,L,sl,v2+.002,ce),20.); ld+=E*(max(L.y,0.)+.04)/3.14159; }
   body+=(uWaterScatter*1.2+vec3(.002,.005,.006))*min(ld,vec3(4.))*3.;
   col=mix(body,refl,fr)+spec+ls;
@@ -134,7 +135,7 @@ void main(){
 }`;
 // Murk behind everything while the lens is under water, plus god rays (additive) in front.
 export const UNDER_VS = `varying vec3 vD; void main(){ vec4 q=inverse(projectionMatrix)*vec4(position.xy,1.,1.); vD=(inverse(viewMatrix)*vec4(q.xyz/q.w,0.)).xyz; gl_Position=vec4(position.xy,Z_,1.); }`;
-export const MURK_FS = `${FOG_GLSL} varying vec3 vD; void main(){ gl_FragColor=vec4(skMurk(normalize(vD)),1.); }`;
+export const MURK_FS = `${FOG_GLSL} varying vec3 vD; void main(){ vec3 d=normalize(vD); gl_FragColor=vec4(skMurk(d)+skBoomRay(d,1e4),1.); }`;
 // Two looks: the old quick rays when the lens is washed over, and for the outside camera (uUnderFog.w > 0) shafts that stand still in the world, marched along the view ray.
 export const RAYS_FS = `${FOG_GLSL} uniform float uTime; uniform sampler2D tFoam; varying vec3 vD;
 float beam(vec2 p){ float a=texture2D(tFoam,p*.0127+vec2(uTime*.0011,-uTime*.0007)).b, b=texture2D(tFoam,p.yx*vec2(.0331,-.0331)+vec2(-uTime*.0019,uTime*.0012)).b; return smoothstep(.42,.86,a*.62+b*.44); }
@@ -142,7 +143,7 @@ void main(){ vec3 d=normalize(vD), L=normalize(vec3(uKeyDir.x*.75,max(uKeyDir.y,
   if(uUnderFog.w>0.){ L=normalize(vec3(uKeyDir.x*.5,max(uKeyDir.y,.75),uKeyDir.z*.5)); vec2 k=L.xz/L.y; float j=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))), s=0., t=2.;
     for(int i=0;i<14;i++){ float dt=1.6+t*.17, q=t+dt*j; vec3 P=cameraPosition+d*q; if(P.y<0.) s+=beam(P.xz-k*P.y)*exp(P.y*.030-q*.021)*dt; t+=dt; }
     float ph=.35+.65*pow(max(dot(d,L),0.),3.)+.25*pow(max(dot(d,-L),0.),2.);
-    vec3 c=(uWaterScatter*1.35+uKeyColor*vec3(.0022,.0062,.0066)); gl_FragColor=vec4(c*s*.085*ph,1.); return; }
+    vec3 c=(uWaterScatter*1.35+uKeyColor*vec3(.0022,.0062,.0066)); gl_FragColor=vec4(c*s*.12*ph,1.); return; }
   vec3 a=normalize(cross(L,vec3(.31,.0,.95))), b=cross(L,a);
   float c=dot(d,L); vec2 q=normalize(vec2(dot(d,a),dot(d,b))+1e-4); float s=texture2D(tFoam,q*.22+vec2(uTime*.006,0.)).b*.6+texture2D(tFoam,q*.5-vec2(0.,uTime*.011)).a*.4;
   float r=smoothstep(.45,.75,s)*smoothstep(-.3,.9,c)*smoothstep(1.,.93,abs(c)*.98)*smoothstep(-.5,.5,d.y);

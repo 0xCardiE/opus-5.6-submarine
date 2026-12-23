@@ -89,12 +89,14 @@ export function createSubmarine(boat = 'type7', ctx, opts = {}) {
   anchor('bow', group, 0, H.deck(-half).y, -half); anchor('stern', group, 0, H.deck(half).y, half); anchor('exhaust', group, ...T.exhaust); anchor('tubesBow', group, 0, -2.6, -half * 0.93); anchor('tubesStern', group, 0, -1.9, half * 0.95);
 
   // ---- state
-  let mode = 'bridge', fRec = 0, fHeat = 0, rec = 0, recV = 0, scope = 0, rud = 0, drain = 0, wet = 1.9, lastDepth = null, spin = 0, t = 0, acc = 0, prevBow = 0, ready = false, bowV = 0, wasHigh = false; const pose = { y: 0, pitch: 0, roll: 0 }, v = new THREE.Vector3(), w = new THREE.Vector3(), inv = new THREE.Matrix4(), wash = U.uWash.value, q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), e1 = new THREE.Euler(0, 0, 0, 'YXZ');
+  let mode = 'bridge', fRec = 0, fHeat = 0, rec = 0, recV = 0, scope = 0, rud = 0, drain = 0, wet = 1.9, lastDepth = null, spin = 0, t = 0, acc = 0, prevBow = 0, ready = false, bowV = 0, wasHigh = false; const jolt = { r: 0, rv: 0, y: 0, yv: 0, p: 0, pv: 0 }; const pose = { y: 0, pitch: 0, roll: 0 }, v = new THREE.Vector3(), w = new THREE.Vector3(), inv = new THREE.Matrix4(), wash = U.uWash.value, q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), e1 = new THREE.Euler(0, 0, 0, 'YXZ');
   const local = (x, y, z, out) => out.set(x, y, z).applyMatrix4(group.matrixWorld);
   function update(dt, p) {
     t += dt; const depth = p.depth || 0, f = 1 - smoothstep(0, 12, depth), h = waves.hullPose(p.x, p.z, p.heading, half * 2, SUB.beam);
     if (!ready || dt > 0.5) Object.assign(pose, h); else { const k = 1 - Math.exp(-dt * 3); pose.y += (h.y - pose.y) * k; pose.pitch += (h.pitch - pose.pitch) * k; pose.roll += (h.roll - pose.roll) * k; }
     group.position.set(p.x, -depth + pose.y * f, p.z); group.rotation.set(pose.pitch * f + (p.pitch || 0), -p.heading, -(pose.roll * f + (p.roll || 0)) - Math.sin(t * 0.9) * 0.004 * f);
+    for (let k = 0, n = Math.min(8, Math.ceil(dt / 0.016)), e = Math.min(dt / (n || 1), 0.016); k < n; k++) { jolt.rv += (-jolt.r * 7 - jolt.rv * 1.5) * e; jolt.r += jolt.rv * e; jolt.yv += (-jolt.y * 9 - jolt.yv * 3.2) * e; jolt.y += jolt.yv * e; jolt.pv += (-jolt.p * 6 - jolt.pv * 1.9) * e; jolt.p += jolt.pv * e; }
+    group.position.y += jolt.y; group.rotation.z += jolt.r; group.rotation.x += jolt.p;
     // moving parts
     const gun = p.gun || {}; yaw.rotation.y = -(gun.yaw || 0); cradle.rotation.x = gun.pitch || 0; for (let k = 0, n = Math.min(12, Math.ceil(dt / 0.012)), e = Math.min(dt / (n || 1), 0.012); k < n; k++) { recV += (-rec * 130 - recV * 17) * e; rec = clamp(rec + recV * e, -0.02, 0.5); } slide.position.z = rec;
     const fk = p.flak, change = fk ? fk.reload ?? 1 : 1; if (fk) { fYaw.rotation.y = -(fk.yaw || 0); fPitch.rotation.x = fk.pitch || 0; if (mode === 'flak') { q1.copy(group.quaternion).multiply(fYaw.quaternion).invert(); fPitch.quaternion.copy(q1.multiply(q2.setFromEuler(e1.set(fk.pitch || 0, -(p.heading + (fk.yaw || 0)), 0)))); } }
@@ -118,6 +120,9 @@ export function createSubmarine(boat = 'type7', ctx, opts = {}) {
     spray.update(dt, 0, 0); ready = true;
   }
   function setView(q) { mode = q; group.visible = q !== 'control'; mast.visible = q !== 'periscope'; }
-  return { group, anchors, update, setView, recoil() { recV = 6.5; }, flakRecoil() { fRec = 1; fHeat = Math.min(1, fHeat + 0.017); }, layout: { gunZ: L.gunZ, deckGunY: yaw.position.y + G.h, muzzle: G.L, length: half * 2 },
+  return { group, anchors, update, setView, recoil() { recV = 6.5; },
+    /** a near explosion throws the whole boat: side it came from (1 = starboard), above or below, strength 0..1 */
+    knock(side, dy, k, fwd = 0) { jolt.rv += side * k * 0.32; jolt.yv -= dy * k * 2.2; jolt.pv += -dy * fwd * k * 0.12; },
+    flakRecoil() { fRec = 1; fHeat = Math.min(1, fHeat + 0.017); }, layout: { gunZ: L.gunZ, deckGunY: yaw.position.y + G.h, muzzle: G.L, length: half * 2 },
     dispose() { geos.forEach((g) => g.dispose()); mat.dispose(); heat.dispose(); ao.texture.dispose(); extra.forEach((e) => e.dispose()); spray.dispose(); root.removeFromParent(); } };
 }

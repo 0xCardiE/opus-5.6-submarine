@@ -43,13 +43,15 @@ vec4 N(vec3 p){ return texture(uN,p); }
 float remap(float v,float a,float b){ return clamp((v-a)/(b-a),0.,1.); }
 // density at p in the unit cube [-1,1]
 float puff(vec3 p){
+  float lim=smoothstep(.83,.70,length(p)); p*=.84;
   vec3 o=vec3(seed*.37,seed*.71+age*.10,seed*.13);
   vec4 n=N(p*.24+o); vec4 m=N(p*.61+o.zxy*1.7+n.x*.05);
   float r=length(p*vec3(1.,1.04,1.)+(n.xwx-.5)*vec3(.35,.3,.3));
   float body=mix(.60,.70,age)-r+(n.y-.45)*mix(.85,1.0,age)+(m.y-.45)*.36+(m.z-.4)*.10;
-  float d=smoothstep(0.,mix(.10,.42,age),body);
+  float d=smoothstep(0.,mix(.20,.46,age),body);
   d*=mix(1.,smoothstep(.22,.75,m.x+n.x*.35-.12),age*.75);       // tears open with age
-  return d*smoothstep(1.,.86,length(p))*mix(9.,3.2,age);
+  float e=length(p)+(m.y-.45)*.62+(n.y-.45)*.34+(m.z-.4)*.16;                 // thins out inside the painted part of the cell (.84): a clipped puff shows a straight edge
+  return d*smoothstep(.86,.50,e)*lim*mix(8.,3.2,age);
 }
 // one finger of a water column: narrow, streaked, shredded at the top
 float jet(vec3 p){

@@ -13,7 +13,7 @@ export function createFx(U) {
     fragmentShader: /* glsl */`varying vec2 q; varying vec4 vC; varying vec3 vL; varying float vS; uniform sampler2D uNoise; uniform float uT;
       void main(){ float r=dot(q,q); if(r>1.) discard; float a=(1.-r); 
         if(vS<.5) gl_FragColor=vec4(vC.rgb*a*a,0.);                                   // spark
-        else if(vS<1.5){ float n=texture2D(uNoise,q*.11+vC.g*7.+vec2(0.,-uT*.05)).r*.65+texture2D(uNoise,q*.27+vC.g*3.).r*.45; float k=vC.r*smoothstep(0.,.8,a)*smoothstep(.38,.78,n); gl_FragColor=vec4(vL*k*1.5,k*.55); } // steam
+        else if(vS<1.5){ float n=texture2D(uNoise,q*.11+vC.g*7.+vec2(0.,-uT*.05)).r*.65+texture2D(uNoise,q*.27+vC.g*3.).r*.45; float k=vC.r*a*sqrt(a)*mix(.25,1.,smoothstep(.30,.95,n)); gl_FragColor=vec4(vL*vec3(.94,.98,1.)*k*.42,k*.34); } // steam
         else if(vS<2.5){ float k=vC.r*a; gl_FragColor=vec4(vL*k*vec3(.95,1.,1.)*2.6,k*.25); }   // water
         else if(vS<3.5){ gl_FragColor=vec4(vL*vC.r*a*a,0.); }                         // dust mote
         else { gl_FragColor=vec4(vL*vec3(.35,.33,.27),1.)*step(r,.6); } }` });       // paint flake
@@ -31,8 +31,8 @@ export function createFx(U) {
         if (p.k === 3) { p.x += (Math.sin(t * 0.13 + p.seed) * 0.02) * dt; p.y += (Math.sin(t * 0.17 + p.seed * 2) * 0.015 - 0.003) * dt; p.z += Math.cos(t * 0.11 + p.seed) * 0.02 * dt; if (p.y < 0.4) p.y = 2.3; r = 7 * (0.5 + 0.5 * Math.sin(t * 0.8 + p.seed * 9)); }
         else { p.t += dt; const f = p.t / p.T; if (f >= 1) { p.k = -1; continue; } const G = p.k === 1 ? -0.25 : p.k === 4 ? 3 : 9.8; p.vx += g3.x * G * dt; p.vy += g3.y * G * dt; p.vz += g3.z * G * dt; const dr = Math.exp(-dt * (p.k === 1 ? 2.2 : p.k === 4 ? 1.5 : 0.5)); p.vx *= dr; p.vy *= dr; p.vz *= dr; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
           const fl = Math.max(0, waterY); if (p.y < fl) { if (p.k === 0 && fl <= 0) { p.vy = Math.abs(p.vy) * 0.35; p.y = 0.001; } else if (p.k === 2 && p.vy < -1 && rn() < 0.35) { p.y = fl + 0.001; p.vy = 0.5 + rn() * 0.8; p.vx = (rn() - 0.5) * 0.9; p.vz = (rn() - 0.5) * 0.9; p.t = p.T - 0.28; } else { p.k = -1; continue; } }
-          if (p.k === 0) { str = 0.014; const h = Math.pow(1 - f, 1.5) * 26; r = h; gg = h * (0.55 - 0.3 * f); bb = h * (0.2 - 0.17 * f); } else if (p.k === 1) r = p.s * 4 * Math.min(1, f * 6) * (1 - f) ; else if (p.k === 2) { str = 0.016; r = 0.55 + p.seed * 0.5; } }
-        a[o] = p.x; a[o + 1] = p.y; a[o + 2] = p.z; a[o + 3] = p.k === 1 ? 0.03 + 0.34 * (p.t / p.T) : p.s; b[o] = p.vx; b[o + 1] = p.vy; b[o + 2] = p.vz; b[o + 3] = str; c[o] = r; c[o + 1] = gg; c[o + 2] = bb; c[o + 3] = p.k; n++; }
+          if (p.k === 0) { str = 0.014; const h = Math.pow(1 - f, 1.5) * 26; r = h; gg = h * (0.55 - 0.3 * f); bb = h * (0.2 - 0.17 * f); } else if (p.k === 1) { r = p.s * 4 * Math.min(1, f * 5) * (1 - f) ** 1.6; str = 0.10 * Math.exp(-f * 6); } else if (p.k === 2) { str = 0.016; r = 0.55 + p.seed * 0.5; } }
+        a[o] = p.x; a[o + 1] = p.y; a[o + 2] = p.z; a[o + 3] = p.k === 1 ? 0.025 + 0.36 * Math.sqrt(p.t / p.T) * (0.6 + 0.8 * p.seed) : p.s; b[o] = p.vx; b[o + 1] = p.vy; b[o + 2] = p.vz; b[o + 3] = str; c[o] = r; c[o + 1] = gg; c[o + 2] = bb; c[o + 3] = p.k; n++; }
       g.instanceCount = n; for (const at of [A, B, C]) { at.clearUpdateRanges(); at.addUpdateRange(0, n * 4); at.needsUpdate = true; } },
     dispose() { g.dispose(); mat.dispose(); } };
 }

@@ -41,10 +41,10 @@ export function createOcean(ctx) {
     const sj = Math.max(0.02, Math.sqrt(v)), z = 2.35 - 0.6 * Math.log(Math.max(0.2, hs)); u.uCap.value.set(1 - z * sj, sj, clamp((hs - 0.45) / 0.3), clamp((hs - 0.9) / 1.2));
   }
   function lights(world) {
-    const cam = ctx.camera.position, F = u.uFireP.value; let n = 0; const near = (s) => (s.x - cam.x) ** 2 + (s.z - cam.z) ** 2, t = waves.time, fp = u.uFlarePos.value, fc = u.uFlareColor.value;
+    const cam = ctx.camera.position, F = u.uFireP.value; let n = 0; const near = (s) => (s.x - cam.x) ** 2 + (s.z - cam.z) ** 2, t = waves.time, day = 0.08 + 0.92 * Math.sqrt(u.uNight.value), fp = u.uFlarePos.value, fc = u.uFlareColor.value;
     for (const s of world?.ships || []) { if (!(s.fire > 0.05) || s.state === 'sunk' || (fc.x > 0 && fp.y < 60 && Math.hypot(fp.x - s.x, fp.z - s.z) < s.length * 0.6)) continue; // that fire already is the shared flare light
       let i = n; if (n === 4) { i = 0; for (let j = 1; j < 4; j++) if (F[j]._d > F[i]._d) i = j; if (near(s) > F[i]._d) continue; } else n++;
-      const fl = 0.8 + 0.09 * Math.sin(t * 4.3 + s.x) + 0.05 * Math.sin(t * 7.1 + s.z); F[i].set(s.x, Math.max(5, s.height * 0.45 + (s.sink?.y || 0)), s.z, 9 * s.fire * fl); F[i]._d = near(s); }
+      const fl = 0.8 + 0.09 * Math.sin(t * 4.3 + s.x) + 0.05 * Math.sin(t * 7.1 + s.z); F[i].set(s.x, Math.max(5, s.height * 0.45 + (s.sink?.y || 0)), s.z, 9 * s.fire * fl * day); F[i]._d = near(s); }
     u.uFireN.value = n; let m = 0;
     for (const s of world?.ships || []) { if (m >= 3 || !s.light?.on || s.state === 'sunk') continue; const cp = Math.cos(s.light.pitch || 0); u.uSpotP.value[m].set(s.x, s.height * 0.6, s.z, 26); u.uSpotD.value[m++].set(Math.sin(s.light.yaw) * cp, Math.sin(s.light.pitch || 0), -Math.cos(s.light.yaw) * cp); }
     u.uSpotN.value = m;

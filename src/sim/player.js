@@ -106,7 +106,7 @@ export function stepPlayer(S, dt) {
   L.ballast = p.surfaced && want >= 1.2 ? Math.min(1, L.ballast + dt / (p.crash ? 9 : 13)) : p.surfaced ? 0 : 1;
   const down = (p.crash ? 0.45 : 0.32) + (p.depth > 12 ? 0.35 + spd * 0.2 : 0) + spd * 0.27, up = (want < 0.5 ? 0.85 : 0.3) + spd * 0.5;
   let rate = clamp(e * 0.12, -up * (1 - 0.4 * p.flooding), down) + p.flooding * 0.35 * (p.depth > 2 ? 1 : 0);
-  if (p.surfaced && want >= 1.2 && L.ballast < 1) rate = Math.min(rate, 0.05);
+  if (p.surfaced && want >= 1.2 && L.ballast < 1) rate = Math.min(rate, 0.05 + 0.3 * L.ballast * L.ballast); // the tanks fill: slow at first, then faster and faster
   if (p.destroyed) rate = 1.6;
   L.sink = damp(L.sink || 0, rate, 0.24, dt);
   p.depth += L.sink * dt;
@@ -119,7 +119,7 @@ export function stepPlayer(S, dt) {
     if (p.orderedDepth > floor) p.orderedDepth = Math.max(0, floor);
   }
   p.vy = -L.sink;
-  p.pitch = damp(p.pitch, p.destroyed ? -0.35 : clamp(-L.sink / Math.max(2.6, Math.abs(p.speed)) * 0.9, -0.21, 0.24) - 0, 0.5, dt);
+  p.pitch = damp(p.pitch, p.destroyed ? -0.35 : clamp(-L.sink / Math.max(2.6, Math.abs(p.speed)) * 0.9, -0.21, 0.24) - (p.crash && want > 1 && p.depth < 16 ? 0.085 * Math.min(1, L.ballast * 1.4) * clamp((16 - p.depth) / 8) : 0), 0.5, dt); // a crash dive flies the bow under first
   p.surfaced = p.depth < 1.2;
   if (p.surfaced !== L.wasSurfaced) {
     L.wasSurfaced = p.surfaced;

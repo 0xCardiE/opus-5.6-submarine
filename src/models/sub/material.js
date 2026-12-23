@@ -172,7 +172,7 @@ export function createHullMaterial(env, u) {
           irradiance*=kAo; reflectedLight.directDiffuse*=mix(1.,kAo,.25); if(uCamUnder>.5&&uUnderFog.w>0.){ float k=.3*exp(min(vSkW.y,0.)*.045); reflectedLight.directDiffuse*=k; reflectedLight.directSpecular*=k*.7; } }`);
       // outside camera under water: soft light from above, and the net of light that the waves throw on the hull
       R('#include <emissivemap_fragment>', `totalEmissiveRadiance+=kEmit; if(uCamUnder>.5&&uUnderFog.w>0.){ vec3 wn=(vec4(normal,0.)*viewMatrix).xyz; float up=wn.y*.5+.5, dy=min(vSkW.y,0.); vec2 q=(vSkW.xz-vSkW.y*vec2(.35,.2))*.42; float c=0., a=1.; for(int i=0;i<3;i++){ q+=vec2(sin(q.y*1.7+uTime*(.55+.13*float(i))),cos(q.x*1.5-uTime*.47))*.62; c+=a*(1.-abs(sin(q.x+q.y*.6))); a*=.62; q=mat2(.8,.6,-.6,.8)*q*1.55; } c=pow(c/2.,5.)*3.2;
-        totalEmissiveRadiance+=(kAlb+.012)*(uWaterScatter*vec3(9.,9.,8.5)+uKeyColor*.05)*kAo*(.16+.84*up*up)*(.8+c*2.4*smoothstep(.35,.9,up)*exp(dy*.05)); }`);
+        totalEmissiveRadiance+=(kAlb+.012)*(uWaterScatter*vec3(9.,9.,8.5)+uKeyColor*.05)*kAo*(.20+1.25*up*up)*(.95+c*3.0*smoothstep(.35,.9,up)*exp(dy*.05)); vec3 vv=normalize(cameraPosition-vSkW); float rim=pow(1.-clamp(dot(vv,wn),0.,1.),3.); totalEmissiveRadiance+=(.35+.65*kWet)*rim*up*uWaterScatter*vec3(1.2,.75,.7)*kAo+(kAlb+.02)*skBoomLit(vSkW,wn)*(.35+.65*kAo); }`);
     },
   });
 }
