@@ -166,7 +166,7 @@ Surf shipSurf(vec3 o,vec3 n,bool front){
   return s;
 }
 `;
-const V4 = (n) => Array.from({ length: n }, () => new THREE.Vector4());
+const V4 = (n) => Array.from({ length: n }, () => new THREE.Vector4(0, 0, 0, 0)); // the default w of a Vector4 is 1, and here w is an angle or a strength
 /** per-ship uniform block */
 export function shipUniforms() {
   return { uTur: { value: V4(9).map((v) => v.set(0, 0, 0, 1)) }, uCut: { value: new THREE.Vector3(0, 0, 1) }, uCamo: { value: new THREE.Vector4(0, 1, 100, 6) }, uCamoA: { value: new THREE.Vector3(0.3, 0.3, 0.3) }, uCamoB: { value: new THREE.Vector3(0.1, 0.1, 0.1) },

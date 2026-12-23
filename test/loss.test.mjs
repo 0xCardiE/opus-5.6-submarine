@@ -5,6 +5,7 @@ import { damageShip, hitByTorpedo } from '../src/sim/damage.js';
 import { partsOf, MAX_SITES, MAX_SLICKS, spillOil, igniteOil, burnTime } from '../src/sim/structure.js';
 import { MAX_SURVIVORS, RESCUE } from '../src/sim/survivors.js';
 import { localToWorld } from '../src/core/math.js';
+import { shipUniforms } from '../src/models/shipmaterial.js';
 let n = 0, bad = 0; const ok = (c, m) => { n++; if (!c) { bad++; console.log('  FAIL', m); } };
 const waves = { heightAt: () => 0, hullPose: () => ({ y: 0, pitch: 0, roll: 0 }), hs: 1, windDir: 1, time: 0, update() {} };
 const mkBus = () => { const m = new Map(); return { on(k, f) { (m.get(k) || m.set(k, []).get(k)).push(f); return () => {}; }, emit(k, d) { for (const f of m.get(k) || []) f(d); } }; };
@@ -15,6 +16,10 @@ function make(ships, seed = 1, extra = {}) {
 }
 const kill = (o, s, rel = 0.1) => damageShip(o.S, s, 1e5, { x: s.x, y: 0, z: s.z }, { torpedo: true, side: 1, rel });
 
+{ // a ship that nobody has hit: nothing leans, nothing is crushed, no soot
+  const U = shipUniforms(); ok(U.uPrtA.value.every((v) => v.w === 0), 'parts of a new ship stand upright'); ok(U.uPrtB.value.every((v) => v.z === 1 && v.w === 0), 'parts of a new ship have their full height');
+  ok(U.uBurn.value.every((v) => v.w === 0), 'a new ship has no burn marks'); ok(U.uTur.value.every((v) => v.z === 0 && v.w === 1), 'turrets of a new ship are at rest');
+}
 { // parts
   for (const [t, nat] of [['cargo', 'uk'], ['tanker', 'uk'], ['battleship', 'uk'], ['carrier', 'jp'], ['destroyer', 'it'], ['corvette', 'jp'], ['patrol', 'uk'], ['liner', 'it']]) ok(partsOf({ type: t, nation: nat }).some((p) => p.key === 'mast') && partsOf({ type: t, nation: nat }).some((p) => p.key === 'bridge'), 'parts of ' + t);
   const o = make([['cargo', 'uk', 3000, 0]]), s = o.w.ships[0], shell = () => { const f = partsOf(s).find((p) => p.key === 'funnel'), q = localToWorld(s, 2, f.f); s.hp = s.maxHp; s.damage.push({ fwd: f.f, right: 2, size: 0.18 }); damageShip(o.S, s, 4, { x: q.x, y: 13, z: q.z }, { side: 1, rel: 0 }); };
