@@ -18,7 +18,7 @@ export function createOcean(ctx) {
     tCas0: { value: cas.rt[0].texture }, tCas1: { value: cas.rt[1].texture }, tCas2: { value: cas.rt[2].texture }, tFoam: { value: foamTex }, tNear: { value: wakes.near.texture }, tFar: { value: wakes.far.texture },
     uMss: { value: new THREE.Vector3() }, uLag: { value: v4s(NUM_WAVES) }, uCap: { value: new THREE.Vector4() }, uWind: { value: new THREE.Vector2() },
     uFireP: { value: v4s(4) }, uFireN: { value: 0 }, uSpotP: { value: v4s(3) }, uSpotD: { value: Array.from({ length: 3 }, () => new THREE.Vector3()) }, uSpotN: { value: 0 },
-    tRefl: { value: mirror?.rt.texture || null }, uReflM: { value: mirror?.matrix || new THREE.Matrix4() }, uReflOn: { value: 0 },
+    tRefl: { value: mirror?.rt.texture || null }, uReflM: { value: mirror?.matrix || new THREE.Matrix4() }, uReflOn: { value: 0 }, uMove: { value: new THREE.Vector2() },
   };
   const mat = new THREE.ShaderMaterial({ uniforms: u, vertexShader: OCEAN_VS, fragmentShader: OCEAN_FS, side: THREE.DoubleSide });
   const mesh = new THREE.Mesh(makeGrid(rows, cols), mat); mesh.frustumCulled = false; mesh.name = 'sea'; mesh.receiveShadow = mesh.castShadow = false; group.add(mesh);
@@ -42,7 +42,7 @@ export function createOcean(ctx) {
     const cam = ctx.camera.position, F = u.uFireP.value; let n = 0; const near = (s) => (s.x - cam.x) ** 2 + (s.z - cam.z) ** 2, t = waves.time, fp = u.uFlarePos.value, fc = u.uFlareColor.value;
     for (const s of world?.ships || []) { if (!(s.fire > 0.05) || s.state === 'sunk' || (fc.x > 0 && fp.y < 60 && Math.hypot(fp.x - s.x, fp.z - s.z) < s.length * 0.6)) continue; // that fire already is the shared flare light
       let i = n; if (n === 4) { i = 0; for (let j = 1; j < 4; j++) if (F[j]._d > F[i]._d) i = j; if (near(s) > F[i]._d) continue; } else n++;
-      const fl = 0.75 + 0.16 * Math.sin(t * 11 + s.x) + 0.12 * Math.sin(t * 17.3 + s.z); F[i].set(s.x, Math.max(5, s.height * 0.45 + (s.sink?.y || 0)), s.z, 9 * s.fire * fl); F[i]._d = near(s); }
+      const fl = 0.8 + 0.09 * Math.sin(t * 4.3 + s.x) + 0.05 * Math.sin(t * 7.1 + s.z); F[i].set(s.x, Math.max(5, s.height * 0.45 + (s.sink?.y || 0)), s.z, 9 * s.fire * fl); F[i]._d = near(s); }
     u.uFireN.value = n; let m = 0;
     for (const s of world?.ships || []) { if (m >= 3 || !s.light?.on || s.state === 'sunk') continue; const cp = Math.cos(s.light.pitch || 0); u.uSpotP.value[m].set(s.x, s.height * 0.6, s.z, 26); u.uSpotD.value[m++].set(Math.sin(s.light.yaw) * cp, Math.sin(s.light.pitch || 0), -Math.cos(s.light.yaw) * cp); }
     u.uSpotN.value = m;
@@ -55,13 +55,16 @@ export function createOcean(ctx) {
     bus?.on('shipExplosion', ({ pos, size = 1 }) => wakes.add(pos.x, pos.z, 26 * Math.max(0.6, Math.min(3, size)), 1.3, 45, 1)),
     bus?.on('shipSunk', ({ ship }) => { const l = ship.length || 100; wakes.add(ship.x, ship.z, l * 0.33, 1.4, 90, 1); for (let i = -1; i <= 1; i += 2) wakes.add(ship.x + Math.sin(ship.heading) * l * 0.28 * i, ship.z - Math.cos(ship.heading) * l * 0.28 * i, l * 0.2, 1.1, 110); }),
   ];
-  const cc = new THREE.Color();
+  const cc = new THREE.Color(), eye = new THREE.Vector3(NaN, 0, 0);
+  function motion() { // how far the camera travels over the sea in one frame, smoothed; the shader blurs ripples and foam by it, else they strobe
+    const c = ctx.camera.position, x = c.x - eye.x, z = c.z - eye.z, l = Math.hypot(x, z), m = u.uMove.value; eye.copy(c); if (!(l < 6)) return; const k = Math.min(1, 1.2 / Math.max(l, 1e-6)); m.x += (x * k - m.x) * 0.15; m.y += (z * k - m.y) * 0.15;
+  }
   return {
     group,
     addFoam(x, z, radius = 5, strength = 1) { wakes.add(x, z, radius, strength); },
     update(dt, world) {
       const key = waves.waves; if (key !== seaKey) { seaKey = key; sea(); }
-      wakes.step(dt, world); const under = env.uniforms.uCamUnder.value > 0.5; murk.visible = rays.visible = under;
+      motion(); wakes.step(dt, world); const under = env.uniforms.uCamUnder.value > 0.5; murk.visible = rays.visible = under;
       if (!drawn) return; drawn = false;                                  // nothing looked at the sea since the last pass (control room, pre-simulation)
       lights(world); ctx.camera.updateMatrixWorld();
       const rt = renderer.getRenderTarget(), ac = renderer.autoClear, al = renderer.getClearAlpha(); renderer.getClearColor(cc); renderer.autoClear = true; renderer.setClearColor(0x000000, 0);

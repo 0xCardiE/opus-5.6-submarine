@@ -54,7 +54,7 @@ class Game {
     await step(0.92, 'Closing the hatches', () => this.warm());
     this.hud.setLoading?.(1, ''); const unlock = () => this.audio.unlock(); addEventListener('pointerdown', unlock); addEventListener('keydown', unlock);
     const auto = params.get('mission'); if (auto) this.start(SCENARIOS[+auto - 1]?.id || auto); else this.toMenu();
-    this.last = performance.now(); this.renderer.setAnimationLoop(() => this.frame()); window.__game = this;
+    this.last = performance.now(); this.renderer.setAnimationLoop((t) => this.frame(t)); window.__game = this;
     requestAnimationFrame(() => requestAnimationFrame(() => (window.__ready = true)));
   }
   warm() { // compile programs up front, otherwise the first explosion stutters
@@ -63,6 +63,7 @@ class Game {
     this.renderer.compile(this.interior.scene, this.interior.camera);
   }
   resize() {
+    this.dirty = true; // also redraw while the game is paused
     const w = innerWidth, h = innerHeight, cap = { high: 1.5, medium: 1.1, low: 0.8 }[this.quality] || 1.5;
     this.renderer.setPixelRatio(Math.max(0.5, Math.min(devicePixelRatio, cap) * this.renderScale)); this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix(); if (this.interior) { this.interior.camera.aspect = w / h; this.interior.camera.updateProjectionMatrix(); } this.post.setSize();
@@ -80,7 +81,7 @@ class Game {
     this.clearMission(); this.setEnv('sunset'); this.menuT = 0;
     this.sub = createSubmarine('type7', this.ctx); this.sub.setView?.('outside'); this.scene.add(this.sub.group);
     const mk = (id, type, nation, x, z) => ({ id, type, nation, name: '', x, z, heading: 1.9, speed: 4, hp: 1, maxHp: 1, length: 118, beam: 16, draft: 7, height: 22, state: 'cruise', alert: 0, fire: 0, smoke: 0.5, damage: [], sink: null, light: null });
-    const p = { x: 0, z: 0, depth: 0, orderedDepth: 0, vy: 0, heading: 1.75, orderedHeading: null, rudder: 0, speed: 4.5, telegraph: 5, pitch: 0, roll: 0, surfaced: true, battery: 1, diesel: true, air: 1, hull: 1, flooding: 0, silent: false, noise: 0, visibility: 1, scope: 0, scopeWanted: false, seaFloor: 3000, tubes: [], torpedoes: 0, salvo: 1, gun: { yaw: 0, pitch: 0, ready: 1, ammo: 0, manned: false }, tdc: { targetId: null, quality: 0, solution: null } };
+    const p = { x: 0, z: 0, depth: 0, orderedDepth: 0, vy: 0, heading: 1.75, orderedHeading: null, rudder: 0, speed: 2.2, telegraph: 5, pitch: 0, roll: 0, surfaced: true, battery: 1, diesel: true, air: 1, hull: 1, flooding: 0, silent: false, noise: 0, visibility: 1, scope: 0, scopeWanted: false, seaFloor: 3000, tubes: [], torpedoes: 0, salvo: 1, gun: { yaw: 0, pitch: 0, ready: 1, ammo: 0, manned: false }, tdc: { targetId: null, quality: 0, solution: null } };
     this.world = { t: 0, status: 'running', stats: { sunk: [] }, objectives: [], alert: 0, detection: 0, player: p, ships: [mk('m1', 'cargo', 'uk', -900, -500), mk('m2', 'tanker', 'uk', -1300, -200), mk('m3', 'destroyer', 'uk', -500, -1100)], torpedoes: [], depthCharges: [], shells: [], flares: [], contacts: [], pings: [] };
     for (const s of this.world.ships) this.addShip(s);
     this.fx.setShipModels?.(this.ships);
@@ -227,15 +228,15 @@ class Game {
     if (this.view.mode === 'control') { const cv = this._cv || (this._cv = {}); Object.assign(cv, this.view, { bearing: wrap2pi(w.player.heading + this.controlYaw), pitch: this.controlPitch }); this.interior.update(dt, w, cv); }
     this.damageFlash *= Math.exp(-dt * 1.6);
   }
-  frame() {
-    const now = performance.now(), raw = (now - this.last) / 1000, dt = Math.min(0.1, raw); this.last = now;
+  frame(t) { // t: display time of the frame; steadier than the clock, so motion does not judder
+    const now = t || performance.now(), raw = Math.max(0, (now - this.last) / 1000), dt = Math.min(0.1, raw); this.last = now;
     const f = this.fade; f.v = f.to > f.v ? Math.min(1, f.v + dt * 2.6) : Math.max(0, f.v - dt * 5); if (f.v <= 0 && f.then) { const g = f.then; f.then = null; g(); }
     this.tick(dt); this.hud.update(dt, this.world, this.view); this.audio.update(dt, this.world, this.view);
-    if (!this.paused || this.dirty) this.draw(); this.autoScale(raw);
+    this.autoScale(raw); if (!this.paused || this.dirty) { this.dirty = false; this.draw(); } // scale first: a resize clears the canvas, so it must be drawn again in the same frame
   }
   draw() {
     const v = this.view, ctl = v.mode === 'control' && this.state !== 'menu'; this.renderer.info.reset();
-    const P = this._pp || (this._pp = {}); P.scope = v.mode === 'periscope' ? 1 : 0; P.wet = ctl ? 0 : v.mode === 'periscope' ? smoothstep(0, 1, this.wet) : 0; P.damage = this.damageFlash; P.fade = this.fade.v; P.under = !ctl && this.under ? 1 : 0; P.night = ctl ? 0 : this.env.uniforms.uNight.value; P.exposure = ctl ? this.interior.exposure || 1 : this.env.exposure; P.blur = this.paused ? 0.6 : 0; P.grain = ctl || P.night > 0.5 ? 0.045 : 0.025;
+    const P = this._pp || (this._pp = {}); P.scope = v.mode === 'periscope' ? 1 : 0; P.wet = ctl ? 0 : v.mode === 'periscope' ? smoothstep(0, 1, this.wet) : 0; P.damage = this.damageFlash; P.fade = this.fade.v; P.under = !ctl && this.under ? 1 : 0; P.night = ctl ? 0 : this.env.uniforms.uNight.value; P.exposure = ctl ? this.interior.exposure || 1 : this.env.exposure; P.blur = this.paused ? 0.6 : 0; P.grain = ctl || P.night > 0.5 ? 0.022 : 0.014;
     if (ctl) this.post.render(this.interior.scene, this.interior.camera, this.time, P); else this.post.render(this.scene, this.camera, this.time, P);
   }
   autoScale(raw) { // drop the resolution when the machine cannot hold ~45 fps

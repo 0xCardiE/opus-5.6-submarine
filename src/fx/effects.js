@@ -205,7 +205,7 @@ export function createEffects(ctx) {
     for (const t of w.torpedoes || []) if (t.alive !== false && t.depth < 9) { const c = Math.hypot(t.x - camP.x, t.z - camP.z); if (c < 1800) dec.put(D.TORPEDO, t.x, t.z, 0.9, 7, t.heading, 1, 1, 1, clamp(1.2 - t.depth / 9), time, 1); }
     const fu = env.uniforms; let best = null;
     for (const f of w.flares || []) {
-      const life = clamp(f.life ?? 1), I = Math.min(1, life * 6) * (0.88 + 0.12 * Math.sin(time * 23 + f.id) * Math.sin(time * 31)), sw = Math.sin(time * 0.9 + f.id) * 1.2; let r = flareRec.get(f.id); if (!r) flareRec.set(f.id, r = { fun: 0, seen: 0 }); r.seen = time; const x = f.x + sw, y = f.y, z = f.z;
+      const life = clamp(f.life ?? 1), I = Math.min(1, life * 6) * (0.94 + 0.06 * Math.sin(time * 5.3 + f.id)), sw = Math.sin(time * 0.9 + f.id) * 1.2; let r = flareRec.get(f.id); if (!r) flareRec.set(f.id, r = { fun: 0, seen: 0 }); r.seen = time; const x = f.x + sw, y = f.y, z = f.z;
       ps.now(K.GLOW, x, y, z, 42, 1, 0.93, 0.78, 1, 1.0 * I); ps.now(K.GLOW, x, y, z, 7, 1, 0.96, 0.86, 1, 30 * I); ps.now(K.CHUTE, f.x + sw * 0.3, y + 7.5, z, 5.2, 0.75, 0.75, 0.72, 0.9, 0, 0, 0, 0, 0);
       const n = count(r, 'fun', 8, dt); for (let k = 0; k < n; k++) ps.spawn(P.flareSmoke, x, y + 2, z, rr(-0.5, 0.5), 2.5, rr(-0.5, 0.5), 1); if (I > 0.5 && R() < dt * 14) ps.spawn(P.spark, x, y, z, rr(-2, 2), -1, rr(-2, 2), 1);
       light(x, y, z, 1, 0.93, 0.78, 5 * I, 170); if (!best || life > best.life) best = f; if (best === f) best.I_ = I; }

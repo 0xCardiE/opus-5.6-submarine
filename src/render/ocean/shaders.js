@@ -33,9 +33,13 @@ uniform vec3 uMss; uniform vec4 uLag[${NUM_WAVES}]; uniform vec4 uCap; // thresh
 uniform vec2 uNearC, uWind; uniform vec4 uFarO;
 uniform vec4 uFireP[MAXF]; uniform float uFireN;                       // xyz, intensity
 uniform vec4 uSpotP[MAXS]; uniform vec3 uSpotD[MAXS]; uniform float uSpotN;
-uniform sampler2D tRefl; uniform mat4 uReflM; uniform float uReflOn;
+uniform vec2 uMove; uniform sampler2D tRefl; uniform mat4 uReflM; uniform float uReflOn;
 varying vec2 vP; varying vec3 vW; varying float vH;
 float sq(float x){ return x*x; }
+// Shutter blur: widen the pixel footprint (gx, gy) by the camera travel m of one frame. The result is the pair of axes of the combined ellipse.
+void sweep(vec2 dx, vec2 dy, vec2 m, out vec2 gx, out vec2 gy){
+  float a=sq(dx.x)+sq(dy.x)+sq(m.x), b=dx.x*dx.y+dy.x*dy.y+m.x*m.y, c=sq(dx.y)+sq(dy.y)+sq(m.y), h=.5*(a+c), r=sqrt(sq(.5*(a-c))+b*b);
+  vec2 e=abs(b)>1e-9?vec2(b,h+r-a):(a>=c?vec2(1.,0.):vec2(0.,1.)); e/=max(length(e),1e-9); gx=e*sqrt(h+r); gy=vec2(-e.y,e.x)*sqrt(max(h-r,1e-10)); }
 float h21(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
 
 // Gaussian-slope sun/lamp BRDF after Bruneton et al. 2010 (Ross et al. 2005): v2 = two-axis slope variance, sl = resolved mean slope, ce = effective visible cosine
@@ -70,9 +74,10 @@ void main(){
   // ---- small waves, modulated by drifting gusts
   vec2 wp=vP-uWind*uTime*2.; float gust=texture2D(tFoam,wp*.0011).b*.65+texture2D(tFoam,wp*.0043+.4).a*.35; gust=clamp((gust-.5)*3.2,-1.,1.);
   vec3 am=sqrt(uMss)*(1.+gust*vec3(.15,.35,.55))*(1.-slick*vec3(.35,.55,.6));
-  vec4 c0=texture2D(tCas0,vP/${F(TILES[0])}), c0b=texture2D(tCas0,vP.yx*vec2(1.,-1.)/${F(TILES[0] * 2.73)}+.37), c1=texture2D(tCas1,vP/${F(TILES[1])}), c2=texture2D(tCas2,vP/${F(TILES[2])});
+  vec2 gx, gy, ox, oy; sweep(dx,dy,uMove*3.,gx,gy); sweep(dx,dy,uMove*1.2,ox,oy);
+  vec4 c0=textureGrad(tCas0,vP/${F(TILES[0])},gx/${F(TILES[0])},gy/${F(TILES[0])}), c0b=textureGrad(tCas0,vP.yx*vec2(1.,-1.)/${F(TILES[0] * 2.73)}+.37,gx.yx*vec2(1.,-1.)/${F(TILES[0] * 2.73)},gy.yx*vec2(1.,-1.)/${F(TILES[0] * 2.73)}), c1=textureGrad(tCas1,vP/${F(TILES[1])},gx/${F(TILES[1])},gy/${F(TILES[1])}), c2=textureGrad(tCas2,vP/${F(TILES[2])},gx/${F(TILES[2])},gy/${F(TILES[2])});
   c0b.xy=vec2(-c0b.y,c0b.x);
-  sl+=c0.xy*am.x*.85+c0b.xy*am.x*.52+c1.xy*am.y+c2.xy*am.z+fm.ba;
+  sl+=c0.xy*am.x*.85+c0b.xy*am.x*.52+c1.xy*am.y+fm.ba; vec2 slm=sl+c2.xy*am.z*.25; sl+=c2.xy*am.z*.5; v2+=sq(am.z)*.6;   // half of the finest ripples counts as roughness: resolved one by one they sparkle. slm: calmer slope for glints and mirror images
   v2+=max(c0.z-dot(c0.xy,c0.xy),0.)*sq(am.x*.85)+max(c0b.z-dot(c0b.xy,c0b.xy),0.)*sq(am.x*.52)+max(c1.z-dot(c1.xy,c1.xy),0.)*sq(am.y)+max(c2.z-dot(c2.xy,c2.xy),0.)*sq(am.z);
   if(uRain>0.){ sl+=rain(vP,px)*uRain; v2+=.01*uRain; }
   vec3 N=normalize(vec3(-sl.x,1.,-sl.y)); vec3 kc=uKeyColor*smoothstep(-.02,.06,uKeyDir.y); vec3 col;
@@ -94,11 +99,11 @@ void main(){
   if(uAurora>0.) { // soft curtains, only a hint: brighter towards the north sky
     float az=atan(R.x,-R.z); refl+=uAurora*uGlow*(.5+.5*sin(az*7.+uTime*.05+sin(az*3.-uTime*.03)*2.))*smoothstep(.0,.35,R.y)*smoothstep(1.,.45,R.y)*smoothstep(-.4,.7,-R.z)*.9; }
   if(uReflOn>.5){ // planar mirror of ships: project along the perturbed ray, smear vertically by the unresolved slopes
-    float D=12.+dist*.22; vec3 acc=vec3(0.); float aw=0.; float ds=min(sg*1.1,.12), jt=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
-    for(int i=0;i<4;i++){ float o=(float(i)-2.+jt)*1.2; vec2 s=(sl*min(1.,30./dist+.25))+vd*o*ds*.55-vd*max(-mu,0.); vec3 r=reflect(-V,normalize(vec3(-s.x,1.,-s.y))); r.y=max(r.y,.002);
+    float D=12.+dist*.22; vec3 acc=vec3(0.); float aw=0.; float ds=min(sg*1.1,.12);
+    for(int i=0;i<7;i++){ float o=(float(i)-3.)*.7; vec2 s=(slm*min(1.,30./dist+.25))+vd*o*ds*.55-vd*max(-mu,0.); vec3 r=reflect(-V,normalize(vec3(-s.x,1.,-s.y))); r.y=max(r.y,.002);
       vec4 q=uReflM*vec4(vec3(vW.x,0.,vW.z)+r*D,1.); vec2 u=q.xy/q.w; if(q.w<=0.||u.x<0.||u.x>1.||u.y<0.||u.y>1.) continue;
-      vec4 h=textureLod(tRefl,u,0.); acc+=h.rgb*h.a; aw+=h.a; }
-    if(aw>0.) refl=mix(refl,min(acc/aw,vec3(30.)),min(aw*.25,1.)); }
+      vec4 h=textureLod(tRefl,u,1.5); acc+=h.rgb; aw+=h.a; }
+    if(aw>0.) refl=mix(refl,min(acc/aw,vec3(30.)),min(aw/7.,1.)); }
   // ---- water body
   float crest=clamp(vH/max(uWaveHs,.3)+.35,0.,1.5); float back=pow(clamp(dot(uKeyDir,-V)*.5+.5,0.,1.),4.);
   float face=clamp(.5-.5*dot(sl,vd)*2.,0.,1.);
@@ -106,14 +111,14 @@ void main(){
   body+=uWaterScatter*vec3(.9,1.15,.85)*(.55*crest*back*sq(clamp(length(sl)*1.9,0.,1.))*2.2);                                // light through thin crests
   body+=uWaterScatter*slick*vec3(.8,1.05,1.)*.5;                                                                      // aerated wake water
   vec3 fl=uFlash*vec3(.5,.55,.7); body+=(uWaterScatter+.01)*fl*.8;
-  vec3 spec=min(kc*mix(1.,.6,uNight)*glint(V,uKeyDir,sl,v2,ce),vec3(45.));
+  vec3 spec=min(kc*mix(1.,.6,uNight)*glint(V,uKeyDir,slm,v2+sq(am.z)*.15,ce),vec3(45.));
   // ---- foam
   // breaking crests: jacobian under a threshold, softened by unresolved variance (after Dupuy & Bruneton 2012, whitecaps)
   float cap=0.; if(uCap.z>0.){ float zs=uCap.x-(gust*.45+(texture2D(tFoam,vP*.013+uTime*.0012).b-.5)*2.6)*uCap.y; vec3 xj=(zs-vec3(0.,.12,.34)*uCap.y-J)/uCap.y; float un=clamp(v2/(uCap.y*uCap.y*.5+.001),0.,1.);
   vec3 cj=smoothstep(vec3(-.35-un),vec3(.75+un*1.5),xj); cap=max(cj.x,max(cj.y*.62,cj.z*.36))*uCap.z; }
   float fS=0.; if(uCap.w>0.){ vec2 wl=vec2(dot(vP,uWind),dot(vP,vec2(-uWind.y,uWind.x)))/max(length(uWind),.01); // wind streaks
     fS=foamPat(vP*.7,dx*.7,dy*.7,smoothstep(.60,.85,textureLod(tFoam,wl*vec2(.0035,.028),1.).b*.6+textureLod(tFoam,wl*vec2(.011,.07),1.).a*.4)*uCap.w*.35,px,0.)*.5; }
-  float fA=foamPat(vP,dx,dy,cap,px,smoothstep(.3,.9,cap)), fB=foamPat(vW.xz-vec2(vW.x-vP.x,vW.z-vP.y)*.7,dx,dy,wake,px,smoothstep(.35,1.1,wake)); float foam=clamp(max(max(fA,fB),fS),0.,1.);
+  float fA=foamPat(vP,ox,oy,cap,px,smoothstep(.3,.9,cap)), fB=foamPat(vW.xz-vec2(vW.x-vP.x,vW.z-vP.y)*.7,ox,oy,wake,px,smoothstep(.35,1.1,wake)); float foam=clamp(max(max(fA,fB),fS),0.,1.);
   vec3 Nf=normalize(vec3(-sl.x*.8,1.,-sl.y*.8)); vec3 amb=uZenith*.62+uHorizon*.42+fl*.9; vec3 lit=amb+kc*(max(dot(Nf,uKeyDir),0.)*.70+.10)/3.14159;
   // ---- local lights: star shell, burning ships, searchlights
   vec3 ls=vec3(0.), ld=vec3(0.);
@@ -122,7 +127,7 @@ void main(){
   for(int i=0;i<MAXS;i++){ if(float(i)>=uSpotN) break; vec3 L=uSpotP[i].xyz-vW; float d=length(L); L/=d; float c=dot(-L,uSpotD[i]); float sp=smoothstep(.99905,.99965,c)+.05*smoothstep(.985,1.,c); if(sp<=0.) continue; vec3 E=vec3(.95,1.,1.05)*uSpotP[i].w*sp/(1.+sq(d/500.)); ls+=E*min(glint(V,L,sl,v2+.002,ce),20.); ld+=E*(max(L.y,0.)+.04)/3.14159; }
   body+=(uWaterScatter*1.2+vec3(.002,.005,.006))*min(ld,vec3(4.))*3.;
   col=mix(body,refl,fr)+spec+ls;
-  if(foam>.003){ float fg=textureGrad(tFoam,vP*.43,dx*.43,dy*.43).g*.6+textureGrad(tFoam,vP*1.31,dx*1.31,dy*1.31).r*.4, sh=mix(.62+.42*fg,.83,smoothstep(.05,.6,px)); col=mix(col,(lit+ld)*.82*sh,foam*.93); }
+  if(foam>.003){ float fg=textureGrad(tFoam,vP*.43,ox*.43,oy*.43).g*.6+textureGrad(tFoam,vP*1.31,ox*1.31,oy*1.31).r*.4, sh=mix(.62+.42*fg,.83,smoothstep(.05,.6,px)); col=mix(col,(lit+ld)*.82*sh,foam*.93); }
   gl_FragColor=vec4(max(skFog(col,vW),0.),1.);
 }`;
 // Murk behind everything while the lens is under water, plus god rays (additive) in front.

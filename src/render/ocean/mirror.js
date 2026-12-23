@@ -4,7 +4,7 @@ import * as THREE from 'three';
 export class Mirror {
   constructor(ctx) {
     this.ctx = ctx; this.cam = new THREE.PerspectiveCamera(); this.cam.matrixAutoUpdate = true; this.matrix = new THREE.Matrix4(); this.n = 0; this.skip = [];
-    this.rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+    this.rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true });
     this.s = new THREE.Vector2(); this.pl = new THREE.Plane(); this.v4 = new THREE.Vector4(); this.q = new THREE.Vector4(); this.f = new THREE.Vector3(); this.up = new THREE.Vector3();
   }
   render(ocean) {

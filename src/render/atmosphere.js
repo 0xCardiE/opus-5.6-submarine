@@ -67,12 +67,12 @@ export function createAtmosphere(ctx) {
     if (preset.lightning > 0) { nextBolt -= dt; if (nextBolt <= 0) { nextBolt = 5 + Math.random() * 22 / preset.lightning; lightning = 0.35 + Math.random() * 0.3; } }
     if (lightning > 0) { if (Math.random() < dt * 22) flash(lightning * (0.3 + Math.random() * 0.5)); lightning = Math.max(0, lightning - dt * 1.1); }
     if (flashHold > 0) flashHold -= dt; else flashV *= Math.exp(-dt * 5.5); if (flashV < 0.002) flashV = 0;
-    flicker = 0.86 + 0.14 * Math.sin(clock * 91); const amb = flashV * flicker * (0.02 + 0.12 * (1 - eu.uNight.value) + 0.035 * eu.uNight.value);
+    flicker = 1; const amb = flashV * flicker * (0.02 + 0.12 * (1 - eu.uNight.value) + 0.035 * eu.uNight.value);
     eu.uFlash.value = amb; flashLight.intensity = amb * 2.2; hemi.intensity = (preset.hemi ?? 0.5) + (flashV > 0 ? flashV * flicker * 0.5 : 0);
     // star shells: magnesium flare swinging under its parachute; the nearest bright one drives the uniforms and the point light
     let best = null, bs = 0; const fl = world?.flares; if (fl) for (let i = 0; i < fl.length; i++) { const f = fl[i], d2 = (f.x - focusP.x) ** 2 + (f.z - focusP.z) ** 2, s = Math.min(1, (f.life ?? 1) * 6) * 1e6 / (d2 + 4e5); if (s > bs) { bs = s; best = f; } }
     if (best) {
-      const id = +best.id || 0, burn = Math.min(1, (best.life ?? 1) * 5) * (0.9 + 0.07 * Math.sin(clock * 23 + id) + 0.05 * Math.sin(clock * 57.3));
+      const id = +best.id || 0, burn = Math.min(1, (best.life ?? 1) * 5) * (0.94 + 0.04 * Math.sin(clock * 5.3 + id) + 0.02 * Math.sin(clock * 8.7));
       eu.uFlarePos.value.set(best.x + Math.sin(clock * 1.1 + id) * 3, best.y, best.z + Math.cos(clock * 0.9 + id) * 3); eu.uFlareDir.value.copy(eu.uFlarePos.value).sub(focusP).normalize();
       eu.uFlareColor.value.set(1, 0.94, 0.82).multiplyScalar(burn); flareLight.position.copy(eu.uFlarePos.value); flareLight.intensity = burn * 110000;
     } else if (flareLight.intensity !== 0) { eu.uFlareColor.value.setScalar(0); flareLight.intensity = 0; }

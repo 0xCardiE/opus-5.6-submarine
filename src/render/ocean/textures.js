@@ -65,14 +65,15 @@ export class Cascades {
     this.scene = new THREE.Scene(); this.cam = new THREE.Camera(); const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mat); m.frustumCulled = false; this.scene.add(m);
   }
   setWind(dir) { // dir: heading the wind blows TO
+    // the finest ripples run slower than in nature: at true speed they swing four times a second and read as flicker
     const r = makeRng(4242); this.dir = dir;
     this.sets = TILES.map((T, c) => {
-      const kLo = [2.2, 3, 3][c], kHi = [26, 30, 42][c], w = [], seen = new Set(); let guard = 0;
+      const kLo = [2.2, 3, 3][c], kHi = [26, 30, 32][c], w = [], seen = new Set(); let guard = 0;
       while (w.length < NW && guard++ < 5000) {
         const k = kLo * Math.pow(kHi / kLo, (w.length + r()) / NW), sp = [0.75, 1.0, 1.35][c], th = dir + (r() + r() + r() - 1.5) * 1.3 * sp;
         const kx = Math.round(k * Math.sin(th)), kz = Math.round(-k * Math.cos(th)); if (!kx && !kz) continue; const id = kx + ',' + kz; if (seen.has(id)) continue; seen.add(id);
         const kk = Math.hypot(kx, kz), K = TAU * kk / T;
-        w.push({ kx, kz, om: Math.sqrt(9.81 * K + 7.4e-5 * K * K * K), ph: r() * TAU, a: Math.pow(kk, -1.0 - 0.12) * r.range(0.6, 1.4) });
+        w.push({ kx, kz, om: Math.sqrt(9.81 * K + 7.4e-5 * K * K * K) * [1, 0.85, 0.5][c], ph: r() * TAU, a: Math.pow(kk, -1.0 - 0.12) * r.range(0.6, 1.4) });
       }
       let v = 0; for (const x of w) v += x.a * x.a * (x.kx * x.kx + x.kz * x.kz) / 2 * 1.08; const s = 1 / Math.sqrt(v); for (const x of w) x.a *= s;
       return { w, K: T / TAU };
