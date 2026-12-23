@@ -6,7 +6,7 @@ This is a non-commercial demo. Claude Opus 5.6 made it. All models and textures 
 
 Some sounds and ideas come from [Eternal Patrol: Adriatic](https://github.com/0xCardiE/submarine), a different submarine game by the same owner. A computer program made the crew voices.
 
-**[Play the game](https://0xcardie.github.io/opus-5.6-submarine/)**
+**[Play the game](https://sillent-killer.cardie.games/)**
 
 ![The main menu with the missions](docs/images/menu.jpg)
 
@@ -41,7 +41,7 @@ You need Node.js, a program that runs JavaScript outside the browser.
 1. Run `npm run build`.
 2. Copy all files from the `dist` folder to your web host.
 
-GitHub Pages, the free web host of GitHub, publishes the game from this repository. Each push to the `main` branch starts the tests, builds the game, and updates the site.
+The public game is at [sillent-killer.cardie.games](https://sillent-killer.cardie.games/). A push to this repository does not update that site. The owner copies the `dist` folder to the web server.
 
 The game does not need a server program. It does not work if you open `index.html` directly from the disk, because browsers block script modules there.
 
