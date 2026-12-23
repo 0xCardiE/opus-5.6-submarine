@@ -201,11 +201,11 @@ function shoot(S, owner, yaw, pitch) {
 }
 function stepGun(S, dt) {
   const p = S.world.player, f = p.flak, A = S.air, t = S.world.t, sys = p.systems?.flak ?? 1; f.firing = t - A.hot < 0.2; A.crewing = false;
-  if (f.manned && (!p.surfaced || p.destroyed)) { f.manned = false; A.held = false; }
+  if (f.manned && (!p.surfaced || p.destroyed)) { f.manned = false; A.held = false; A.tap = 0; }
   if (f.reload < 1) { f.reload = Math.min(1, f.reload + dt / FLAK.change * (0.5 + 0.5 * sys)); if (f.reload >= 1) { const n = Math.min(f.drumSize, f.rounds); f.drum = n; f.rounds -= n; } }
   if (!f.manned && !(A.planes.length && p.surfaced)) { f.yaw = wrapPi(f.yaw + clamp(wrapPi(Math.PI - f.yaw), -dt, dt)); f.pitch = damp(f.pitch, 0.42, 1, dt); return; }
   A.gap = Math.max(-0.05, A.gap - dt); let yaw, pitch, fire = false;
-  if (f.manned) { yaw = A.wantYaw; pitch = A.wantPitch; fire = A.held; }
+  if (f.manned) { yaw = A.wantYaw; pitch = A.wantPitch; fire = A.held || A.tap > 0; }
   else {
     if (p.destroyed || jammed(p)) return; const q = crewTarget(S); if (!q) return; const L = flakLead(p, q, ld); A.crewing = L.range < 900;
     A.burstT -= dt; if (A.burstT <= 0) { A.burstT = A.rng.range(1.5, 2.4); A.burst = L.range < 850 && f.reload >= 1 ? 5 : 0; const e = [0.03, 0.036, 0.042, 0.046][Math.round(A.skill)] * (A.cfg?.crew ?? 1) * (0.6 + 260 / Math.max(120, L.range)); A.errA = gauss(A.rng) * e; A.errE = gauss(A.rng) * e * 0.7; if (A.burst) S.say('flakcrew', 'Flak opens fire', 'info', 'Gun crew', 60); }
@@ -213,7 +213,7 @@ function stepGun(S, dt) {
   }
   const slew = FLAK.slew * dt * (f.manned ? 1 : 0.6); f.yaw = wrapPi(f.yaw + clamp(wrapPi(yaw - p.heading - f.yaw), -slew, slew)); f.pitch = clamp(f.pitch + clamp(pitch - f.pitch, -slew, slew), FLAK.lowest, FLAK.highest);
   if (!fire || jammed(p) || f.reload < 1) return; if (!f.manned && Math.abs(wrapPi(yaw - p.heading - f.yaw)) > 0.03) return;
-  while (A.gap <= 0 && f.drum > 0 && f.reload >= 1) { A.gap += 1 / (FLAK.rate * (0.6 + 0.4 * sys)); if (!f.manned && A.burst-- <= 0) break; shoot(S, f.manned ? 'player' : 'crew', p.heading + f.yaw, f.pitch); }
+  while (A.gap <= 0 && f.drum > 0 && f.reload >= 1) { A.gap += 1 / (FLAK.rate * (0.6 + 0.4 * sys)); if (!f.manned && A.burst-- <= 0) break; if (A.tap > 0) A.tap--; shoot(S, f.manned ? 'player' : 'crew', p.heading + f.yaw, f.pitch); }
 }
 function crewTarget(S) { const p = S.world.player; let b = null, bd = 1200; for (const q of S.air.planes) if (active(q) && (q.state !== 'home' || q.hurt)) { const d = Math.hypot(dist2d(q, p), q.y); if (d < bd) { bd = d; b = q; } } return b; }
 
@@ -300,13 +300,14 @@ export function airCommands(S) {
   const p = S.world.player, A = S.air;
   return {
     manFlak(on) {
-      if (p.destroyed) return false; if (!on) { p.flak.manned = false; A.held = false; return true; }
+      if (p.destroyed) return false; if (!on) { p.flak.manned = false; A.held = false; A.tap = 0; return true; }
       if (!p.surfaced) { S.say('flakdry', 'Surface first', 'warn', 'Gun crew', 3); return false; }
       if (jammed(p)) S.say('flakjam', 'The flak gun does not fire. Repair it', 'warn', 'Gun crew', 6);
       if (!p.flak.manned) { A.wantYaw = wrap2pi(p.heading + p.flak.yaw); A.wantPitch = p.flak.pitch; } p.gun.manned = false; p.flak.manned = true; return true;
     },
     aimFlak(yawAbs, pitch) { A.wantYaw = yawAbs; A.wantPitch = clamp(pitch, FLAK.lowest, FLAK.highest); },
-    fireFlak(held) { A.held = !!held && p.flak.manned; if (A.held && !p.flak.drum && !p.flak.rounds && p.flak.reload >= 1) S.say('noflak', 'No more flak ammunition!', 'bad', 'Gun crew', 6); return A.held; },
+    fireFlak(held) { const was = A.held; A.held = !!held && p.flak.manned; if (A.held && !was) { A.tap = p.flak.reload >= 1 ? 3 : 0; if (jammed(p)) S.say('flakjam', 'The flak gun does not fire. Repair it', 'warn', 'Gun crew', 6); }   // a tap is a burst of three
+      if (A.held && !p.flak.drum && !p.flak.rounds && p.flak.reload >= 1) S.say('noflak', 'No more flak ammunition!', 'bad', 'Gun crew', 6); return A.held; },
     reloadFlak() { return changeDrum(S, 'player'); },
   };
 }

@@ -8,9 +8,10 @@ export class Input {
       if (e.code === 'Escape') { if (!e.repeat) this.handlers.key?.('Escape', e); return; }
       if (!this.enabled || /INPUT|SELECT|TEXTAREA/.test(e.target?.tagName || '')) return;
       if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Slash', 'Quote'].includes(e.code)) e.preventDefault();
-      this.keys.add(e.code); if (e.code === 'Space' && !e.repeat) this.trigger(true); if (!e.repeat) this.handlers.key?.(e.code, e);
+      const again = e.repeat || this.keys.has(e.code); this.keys.add(e.code); if (again) return; // one press is one order, also with key repeat or a chattering key
+      if (e.code === 'Space') { this.trigger(true); this.handlers.fire?.(true); } else this.handlers.key?.(e.code, e);
     });
-    addEventListener('keyup', (e) => { this.keys.delete(e.code); if (e.code === 'Space') this.trigger(false); });
+    addEventListener('keyup', (e) => { this.keys.delete(e.code); if (e.key === 'Meta') this.keys.clear(); /* macOS sends no keyup for keys that go up while Cmd is down */ if (e.code === 'Space') this.trigger(false); });
     addEventListener('blur', () => { this.keys.clear(); this.drag = false; this.zoomHeld = false; this.trigger(false); });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     canvas.addEventListener('pointerdown', (e) => {

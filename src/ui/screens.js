@@ -21,7 +21,7 @@ const COUNT = ['No','One','Two','Three','Four','Five','Six','Seven','Eight','Nin
 const targetOf = (s) => (s.ships || []).find((q) => q.isTarget)?.type || (s.ships || []).find((q) => !/corvette|destroyer|patrol/.test(q.type))?.type || 'cargo';
 export const KEYS = [
   ['The boat', [['W S', 'Engine order up, down'], ['A D', 'Rudder to port, to starboard'], ['Q E', 'Five metres shallower, deeper'], ['X', 'Surface'], ['C', 'Periscope depth'], ['V', 'Dive deep'], ['N', 'Silent running'], ['T', 'Steer where you look']]],
-  ['The attack', [['L', 'Lock the ship in view'], ['Space', 'Fire (or left click)'], ['F', 'Salvo of 1, 2 or 4'], ['G', 'Man the deck gun'], ['K', 'Man the flak gun, hold Space to fire'], ['R', 'Repair first, or new flak drum'], ['P', 'Periscope up, down'], ['B', 'Go to the bridge']]],
+  ['The attack', [['L', 'Lock the ship in view'], ['Space', 'Fire one torpedo (or left click)'], ['F', 'Torpedoes per shot: 1, 2 or 4'], ['G', 'Man the deck gun, hold Space to keep firing'], ['K', 'Man the flak gun, hold Space to fire'], ['R', 'Repair first, or new flak drum'], ['P', 'Periscope up, down'], ['B', 'Go to the bridge']]],
   ['The view', [['Mouse', 'Look around (click the sea first)'], ['Tab', 'Free the cursor'], ['Wheel', 'Zoom, also right button'], ['O', 'Outside camera, again for the next view'], ['M', 'Tactical chart'], [', .', 'Time slower, faster'], ['H', 'This page'], ['Esc', 'Pause']]],
 ];
 export class Screens {

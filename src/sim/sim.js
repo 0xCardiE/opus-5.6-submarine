@@ -5,7 +5,7 @@ import { ENV_PRESETS } from '../core/envpresets.js';
 import { SUB, TELEGRAPH } from '../core/constants.js';
 import { lightLevel } from './util.js';
 import { createPlayer, initPlayer, stepPlayer, orderDepth, depthLimit } from './player.js';
-import { initWeapons, stepTorpedoes, stepShells, stepCharges, stepGun, cullWeapons, updateTDC, lockTarget, fireTorpedo, fireGun, gunMuzzle, GUN } from './weapons.js';
+import { initWeapons, stepTorpedoes, stepShells, stepCharges, stepGun, cullWeapons, updateTDC, lockTarget, fireTorpedo, fireGun, triggerGun, gunMuzzle, GUN } from './weapons.js';
 import { createShipState, initAI, stepShips } from './ai.js';
 import { initDetection, updateDetection, fix } from './detection.js';
 import { initContacts, updateContacts, pickTarget } from './contacts.js';
@@ -65,6 +65,7 @@ export function createSim(scenario, { terrain = null, waves = null, bus = null, 
     fireTorpedo(o) { return fireTorpedo(S, o); },
     aimGun(yawAbs, pitch) { S.wp.gunYaw = yawAbs; S.wp.gunPitch = clamp(pitch, -0.07, 0.52); },
     fireGun() { return fireGun(S); },
+    triggerGun(on) { triggerGun(S, on); },
     manGun(on) {
       if (!live()) return false; if (on && !p.surfaced) { S.say('gun', 'Surface first', 'warn', 'Gun crew', 3); return false; }
       if (on) { air.manFlak(false); } if (on && !p.gun.manned) { S.wp.gunYaw = p.heading + p.gun.yaw; S.say('mangun', 'Gun crew to the deck gun', 'info', 'Officer', 5); } p.gun.manned = !!on; return true;

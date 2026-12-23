@@ -6,12 +6,12 @@ import { hitByTorpedo, damageShip, isAfloat } from './damage.js';
 import { damagePlayer } from './player.js';
 import { torpedoWakeSeen, onExplosion } from './detection.js';
 
-const G = 9.81, ARM = 250, GYRO = 50 * DEG, TORP_TURN = 0.3, STRAIGHT = 32, FIRE_DEPTH = 26, RELOAD = 32;
-export const GUN = { v0: 680, reload: 3.6, y: 3.3, fwd: 9, slew: 32 * DEG, elev: 14 * DEG };
+const G = 9.81, ARM = 250, GYRO = 50 * DEG, TORP_TURN = 0.3, STRAIGHT = 32, FIRE_DEPTH = 26, RELOAD = 32, SHOT_GAP = 2.5;   // SHOT_GAP: s between two torpedo orders, so that fast taps cannot empty the tubes
+export const GUN = { v0: 680, reload: 3.6, y: 3.3, fwd: 9, arc: 155 * DEG, slew: 32 * DEG, elev: 14 * DEG };
 
 export function initWeapons(S) {
   const boat = S.pl.boat, year = parseInt((String(S.scenario.date).match(/\b(19\d\d)\b/) || [0, 1942])[1], 10);
-  S.wp = { queue: [], loading: false, gunYaw: 0, gunPitch: 0.02, torpSpeed: boat.torp.speed * KN, torpRange: boat.torp.range, dud: boat.dud(year), err: [0, 0, 0], errT: 0, solT: 0, obs: 0,
+  S.wp = { queue: [], nextShot: 0, gunHeld: false, gunOrder: -1, loading: false, gunYaw: 0, gunPitch: 0.02, torpSpeed: boat.torp.speed * KN, torpRange: boat.torp.range, dud: boat.dud(year), err: [0, 0, 0], errT: 0, solT: 0, obs: 0,
     sol: { bearing: 0, runTime: 0, ok: false, reason: '', where: 'bow', gyro: 0 } };
 }
 
@@ -85,11 +85,11 @@ export function fireTorpedo(S, { bearing } = {}) {
   const p = S.world.player, w = S.wp; if (p.destroyed) return false;
   const no = (t) => { S.say('nofire', t, 'warn', 'Torpedo room', 1.5); return false; };
   if (p.depth > FIRE_DEPTH) return no('Too deep to fire. Come up to periscope depth');
-  if (w.queue.length) return false;
+  if (w.queue.length || S.world.t < w.nextShot) return false;   // the last order is still in work
   const s = p.tdc.targetId != null ? S.byId.get(p.tdc.targetId) : null; let where = 'bow', course, spread, depth = 3.2;
   if (s) {
-    computeSolution(S); const sol = w.sol, soft = sol.reason.startsWith('Out of range') || sol.reason.startsWith('Too close');
-    if (!sol.ok && !soft) return no(sol.reason.startsWith('Turn') ? `Turn the boat. ${sol.reason.replace('Turn the boat ', '')}` : sol.reason);
+    computeSolution(S); const sol = w.sol;
+    if (!sol.ok) return no(sol.reason.startsWith('Turn') ? `Turn the boat. ${sol.reason.replace('Turn the boat ', '')}` : sol.reason);
     where = sol.where; course = sol.bearing;
     spread = Math.atan2(s.length * 0.27 * Math.max(0.35, Math.abs(Math.sin(p.tdc.aob))), Math.max(300, p.tdc.range)) + (1 - p.tdc.quality) * 1.6 * DEG;
     depth = Math.max(1, Math.min(4.5, s.draft * 0.6));
@@ -103,10 +103,12 @@ export function fireTorpedo(S, { bearing } = {}) {
   const n = Math.min(p.salvo, ready.length);
   for (let i = 0; i < n; i++) w.queue.push({ tube: ready[i], course: wrap2pi(course + (n > 1 ? (i - (n - 1) / 2) * spread * (n === 2 ? 1 : 0.75) : 0)), depth, delay: i * 1.3 });
   S.say('fire', n > 1 ? `Salvo of ${n}, fire!` : `Tube ${ready[0].id}, fire!`, 'info', 'Torpedo officer', 0.5);
+  w.nextShot = S.world.t + (n - 1) * 1.3 + SHOT_GAP; p.shot = { t: S.world.t, n, tube: ready[0].id, run: s ? w.sol.runTime : 0, weak: !!s && p.tdc.quality < 0.5 };
   stepQueue(S, 0); return true;
 }
 function stepQueue(S, dt) {
   const w = S.wp, p = S.world.player;
+  if (p.destroyed || p.depth > FIRE_DEPTH + 4) { w.queue.length = 0; return; }   // the rest of the salvo stays in the tubes
   for (let i = 0; i < w.queue.length; i++) {
     const q = w.queue[i]; q.delay -= dt; if (q.delay > 0 || q.done) continue; q.done = true;
     const stern = q.tube.where === 'stern', o = localToWorld(p, i % 2 ? 1.2 : -1.2, (stern ? -1 : 1) * SUB.length * 0.5), h = wrap2pi(p.heading + (stern ? Math.PI : 0));
@@ -162,8 +164,15 @@ export function stepTorpedoes(S, dt) {
 export function stepGun(S, dt) {
   const p = S.world.player, g = p.gun, w = S.wp;
   g.ready = Math.min(1, g.ready + (g.manned ? dt / GUN.reload : 0));
-  if (!g.manned) { g.yaw = approach(g.yaw, 0, GUN.slew * dt * 0.5); g.pitch = approach(g.pitch, 0.02, GUN.elev * dt * 0.5); return; }
+  if (!g.manned) { w.gunHeld = false; w.gunOrder = -1; g.yaw = approach(g.yaw, 0, GUN.slew * dt * 0.5); g.pitch = approach(g.pitch, 0.02, GUN.elev * dt * 0.5); return; }
   const e = wrapPi(w.gunYaw - p.heading - g.yaw); g.yaw = wrapPi(g.yaw + clamp(e, -GUN.slew * dt, GUN.slew * dt)); g.pitch = approach(g.pitch, w.gunPitch, GUN.elev * dt);
+  g.lag = Math.max(Math.abs(wrapPi(w.gunYaw - p.heading - g.yaw)), Math.abs(w.gunPitch - g.pitch));
+  if ((w.gunHeld || S.world.t < w.gunOrder) && g.ready >= 1 && g.lag < 0.6 * DEG) { w.gunOrder = -1; if (!fireGun(S)) w.gunHeld = false; }
+}
+/** Fire button at the deck gun. A press is one shell, as soon as the gun is loaded and on the aim point. A held button fires again after each reload. */
+export function triggerGun(S, on) {
+  const w = S.wp, g = S.world.player.gun; w.gunHeld = !!on && g.manned; if (!on || !g.manned) return;
+  w.gunOrder = S.world.t + (g.ready >= 1 ? 4 : g.ready > 0.75 ? 1.2 : 0); if (g.ammo <= 0) fireGun(S);
 }
 export function gunMuzzle(p) { const o = localToWorld(p, 0, GUN.fwd), yaw = p.heading + p.gun.yaw; return { x: o.x + Math.sin(yaw) * 3.5, y: GUN.y - p.depth + Math.sin(p.gun.pitch) * 3.5, z: o.z - Math.cos(yaw) * 3.5 }; }
 export function fireGun(S) {
@@ -172,6 +181,7 @@ export function fireGun(S) {
   if (hs > 3.2) return S.say('gun', 'Sea is too rough for the gun', 'warn', 'Gun crew', 5), false;
   if (g.ammo <= 0) return S.say('gun', 'No more shells', 'warn', 'Gun crew', 5), false;
   if (g.ready < 1) return false;
+  if (Math.abs(g.yaw) > GUN.arc) return S.say('gun', 'The tower is in the way. Turn the boat', 'warn', 'Gun crew', 3), false;
   g.ready = 0; g.ammo--; S.world.stats.shells++;
   const sc = 0.0014 + 0.0009 * hs, yaw = p.heading + g.yaw + gauss(S.rng) * sc, el = g.pitch + gauss(S.rng) * sc * 0.75, m = gunMuzzle(p);
   spawnShell(S, m, yaw, el, GUN.v0, 'player', 'deck', null); S.gunFlash = S.world.t; return true;

@@ -25,6 +25,8 @@ void main(){
 export const OCEAN_FS = /* glsl */`
 #define MAXF 4
 #define MAXS 3
+#define SWEEP_F 14.
+#define SWEEP_O 4.
 ${WAVES_GLSL}
 ${FOG_GLSL}
 uniform float uTime, uRain; uniform vec3 uFlarePos, uFlareColor;
@@ -74,8 +76,8 @@ void main(){
   // ---- small waves, modulated by drifting gusts
   vec2 wp=vP-uWind*uTime*2.; float gust=texture2D(tFoam,wp*.0011).b*.65+texture2D(tFoam,wp*.0043+.4).a*.35; gust=clamp((gust-.5)*3.2,-1.,1.);
   vec3 am=sqrt(uMss)*(1.+gust*vec3(.15,.35,.55))*(1.-slick*vec3(.35,.55,.6));
-  vec2 gx, gy, ox, oy; sweep(dx,dy,uMove*3.,gx,gy); sweep(dx,dy,uMove*1.2,ox,oy);
-  vec4 c0=textureGrad(tCas0,vP/${F(TILES[0])},gx/${F(TILES[0])},gy/${F(TILES[0])}), c0b=textureGrad(tCas0,vP.yx*vec2(1.,-1.)/${F(TILES[0] * 2.73)}+.37,gx.yx*vec2(1.,-1.)/${F(TILES[0] * 2.73)},gy.yx*vec2(1.,-1.)/${F(TILES[0] * 2.73)}), c1=textureGrad(tCas1,vP/${F(TILES[1])},gx/${F(TILES[1])},gy/${F(TILES[1])}), c2=textureGrad(tCas2,vP/${F(TILES[2])},gx/${F(TILES[2])},gy/${F(TILES[2])});
+  vec2 gx, gy, ox, oy, hx, hy; sweep(dx,dy,uMove*6.,gx,gy); sweep(dx,dy,uMove*SWEEP_F,hx,hy); sweep(dx,dy,uMove*SWEEP_O,ox,oy);   // the small ripples (c1, c2) pass the eye fastest: a longer blur, their slope goes to the roughness instead
+  vec4 c0=textureGrad(tCas0,vP/${F(TILES[0])},gx/${F(TILES[0])},gy/${F(TILES[0])}), c0b=textureGrad(tCas0,vP.yx*vec2(1.,-1.)/${F(TILES[0] * 2.73)}+.37,gx.yx*vec2(1.,-1.)/${F(TILES[0] * 2.73)},gy.yx*vec2(1.,-1.)/${F(TILES[0] * 2.73)}), c1=textureGrad(tCas1,vP/${F(TILES[1])},hx/${F(TILES[1])},hy/${F(TILES[1])}), c2=textureGrad(tCas2,vP/${F(TILES[2])},hx/${F(TILES[2])},hy/${F(TILES[2])});
   c0b.xy=vec2(-c0b.y,c0b.x);
   sl+=c0.xy*am.x*.85+c0b.xy*am.x*.52+c1.xy*am.y+fm.ba; vec2 slm=sl+c2.xy*am.z*.25; sl+=c2.xy*am.z*.5; v2+=sq(am.z)*.6;   // half of the finest ripples counts as roughness: resolved one by one they sparkle. slm: calmer slope for glints and mirror images
   v2+=max(c0.z-dot(c0.xy,c0.xy),0.)*sq(am.x*.85)+max(c0b.z-dot(c0b.xy,c0b.xy),0.)*sq(am.x*.52)+max(c1.z-dot(c1.xy,c1.xy),0.)*sq(am.y)+max(c2.z-dot(c2.xy,c2.xy),0.)*sq(am.z);

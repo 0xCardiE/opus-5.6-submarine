@@ -61,7 +61,7 @@ export class Panel { // tube lamps (or gun state), rudder, battery / air / hull 
     s.blit(s.layer('bg', 1, (q, w, h) => { plate(q, 0, 0, w, h, 4); q.strokeStyle = 'rgba(190,156,92,.28)'; q.lineWidth = 1; q.beginPath(); q.moveTo(8 * u, 41 * u); q.lineTo(w - 8 * u, 41 * u); q.moveTo(104 * u, 48 * u); q.lineTo(104 * u, h - 8 * u); q.stroke(); }));
     const F = (n) => Math.max(8.8, n * u), y = 21 * u;
     if (gun) {
-      const q = p.gun, r = q.ready ?? 1, x0 = 104 * u, x1 = W - 14 * u; text(g, 'DECK GUN', 13 * u, y - 7 * u, F(11), { align: 'left', color: C.dim, ls: .1 }); text(g, r >= 1 ? 'READY' : 'LOADING', 13 * u, y + 7.5 * u, F(15), { align: 'left', color: r >= 1 ? C.radium : C.amber, ls: .05 });
+      const q = p.gun, r = q.ready ?? 1, x0 = 104 * u, x1 = W - 14 * u; text(g, 'DECK GUN', 13 * u, y - 7 * u, F(11), { align: 'left', color: C.dim, ls: .1 }); text(g, r < 1 ? 'LOADING' : (q.lag || 0) > .03 ? 'TURNING' : 'READY', 13 * u, y + 7.5 * u, F(15), { align: 'left', color: r >= 1 ? C.radium : C.amber, ls: .05 });
       g.fillStyle = '#040504'; g.fillRect(x0, y - 4 * u, x1 - x0 - 58 * u, 8 * u); g.fillStyle = r >= 1 ? C.radium : C.amber; g.fillRect(x0 + 1, y - 4 * u + 1, (x1 - x0 - 58 * u - 2) * clamp(r), 8 * u - 2); text(g, String(q.ammo ?? 0), x1, y - 4 * u, F(20), { align: 'right', color: q.ammo > 10 ? C.ivory : C.red }); text(g, 'ROUNDS', x1, y + 11 * u, F(9), { align: 'right', color: C.dim, ls: .08 });
     } else {
       const n = p.tubes.length, st = Math.min(27, 176 / Math.max(n, 1)) * u, r = Math.min(10.5 * u, st * .42); let x = 18 * u, was = null;

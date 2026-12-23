@@ -52,7 +52,7 @@ The game does not need a server program. It does not work if you open `index.htm
 3. Press `C` to go to periscope depth. The periscope rises.
 4. Point the periscope at the ship and press `L` to lock it.
 5. Hold the ship in view until the firing solution is high. The solution is the computed aim point.
-6. Press `Space` to fire.
+6. Press `Space` to fire one torpedo. The next torpedo is available after 2.5 seconds.
 7. Press `V` to dive deep. Press `N` for silent running, which decreases the noise of the boat.
 
 ## Aircraft
@@ -80,10 +80,10 @@ Lifeboats appear after a ship sinks. To help the people, surface near them and d
 | `A` `D` | Turn to port (left) or starboard (right) |
 | `Q` `E` | Go 5 metres up or down |
 | `X` `C` `V` | Surface, periscope depth, deep dive |
-| `P` `B` `G` | Periscope, bridge, deck gun |
+| `P` `B` `G` | Periscope, bridge, deck gun. At the deck gun, hold `Space` to fire after each reload |
 | Mouse | Look around. Click the sea first |
 | Wheel, right button | Zoom |
-| `L` `F` `Space` | Lock the target, change the salvo (torpedoes for each shot), fire |
+| `L` `F` `Space` | Lock the target, change the salvo (1, 2 or 4 torpedoes for each shot), fire |
 | `T` | Steer to the direction of your view |
 | `N` | Silent running |
 | `K` | Flak gun, the small fast gun against aircraft. Hold `Space` to fire |

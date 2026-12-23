@@ -147,14 +147,16 @@ class Game {
         else if (p.depth >= 1.2) msg('The deck gun needs a dry deck. Press X to surface.'); else { this.wantScope = false; c.setScope(false); c.manGun(true); this.force('gun'); } break;
       case 'lock': if (p.tdc?.targetId != null && this.view.lockHeld) c.lock(null); else c.lockNearest(this.view.bearing, Math.max(4 * DEG, this.view.fov * 0.35)); break;
       case 'unlock': c.lock(null); break;
-      case 'fire': if (this.view.mode === 'flak') break; if (this.view.mode === 'gun') { c.fireGun(); } else if (this.view.mode === 'periscope' || this.view.mode === 'bridge') c.fireTorpedo({ bearing: this.view.bearing }); else msg('Raise the periscope to aim.', 'info'); break;
+      case 'fire': if (!this.canFire() || this.view.mode === 'flak') break; if (this.view.mode === 'gun') { c.triggerGun(true); if (!this.input.held) c.triggerGun(false); } else if (this.view.mode === 'periscope' || this.view.mode === 'bridge') c.fireTorpedo({ bearing: this.view.bearing }); else msg('Raise the periscope to aim.', 'info'); break;
       case 'salvo': c.cycleSalvo(); break; case 'silent': c.toggleSilent(); break; case 'steerToView': c.steerTo(this.view.bearing); break;
       case 'faster': this.scale = Math.min(8, this.scale * 2); break; case 'slower': this.scale = Math.max(1, this.scale / 2); break;
       case 'chart': this.hud.toggleChart?.(); this.input.unlock(); break; case 'help': this.hud.toggleHelp?.(); break;
     }
   }
+  /** No weapon fires while the view changes, right after it changed, or behind the chart, the help page or the pause page: that shot was meant for something else. */
+  canFire() { return !this.pendingMode && this.time > (this.armT || 0) && !this.hud.isOverlayOpen?.(); }
   bindInput() {
-    const map = { KeyX: 'surface', KeyC: 'periscopeDepth', KeyV: 'dive', KeyP: 'periscope', KeyB: 'bridge', KeyG: 'gun', KeyL: 'lock', Backspace: 'unlock', Space: 'fire', KeyF: 'salvo', KeyN: 'silent', KeyT: 'steerToView', Period: 'faster', Comma: 'slower', KeyM: 'chart', KeyH: 'help', KeyO: 'outside', KeyK: 'flak', KeyR: 'repair' };
+    const map = { KeyX: 'surface', KeyC: 'periscopeDepth', KeyV: 'dive', KeyP: 'periscope', KeyB: 'bridge', KeyG: 'gun', KeyL: 'lock', Backspace: 'unlock', KeyF: 'salvo', KeyN: 'silent', KeyT: 'steerToView', Period: 'faster', Comma: 'slower', KeyM: 'chart', KeyH: 'help', KeyO: 'outside', KeyK: 'flak', KeyR: 'repair' };
     this.input.handlers = {
       key: (k) => {
         if (this.state !== 'play') return; if (k === 'Escape') { if (this.hud.closeOverlay?.()) return; if (this.view.mode === 'outside' && !this.paused) { this.setMode(this.station()); return; } this.pause(!this.paused); return; }
@@ -162,8 +164,8 @@ class Game {
         if (k === 'KeyW') c.telegraph(1); else if (k === 'KeyS') c.telegraph(-1); else if (k === 'KeyQ') c.changeDepth(-5); else if (k === 'KeyE') c.changeDepth(5);
         else if (k === 'Tab') { if (this.input.locked) this.input.unlock(); else this.input.lock(); } else if (map[k]) this.command(map[k]);
       },
-      trigger: (on) => { this.trigger = on; if (!on) this.sim?.cmd.fireFlak?.(false); },
-      fire: () => { if (this.view.mode !== 'outside') this.command('fire'); }, zoom: () => { if (this.view.mode === 'outside') { this.outside.recentre(this.world); return; } this.zoomTarget = this.zoomTarget > 1.3 ? 1 : MAX_ZOOM[this.view.mode]; }, lock: () => {},
+      trigger: (on) => { const c = this.sim?.cmd; this.trigger = on && this.state === 'play' && !this.paused; if (!on) { c?.fireFlak?.(false); c?.triggerGun?.(false); } else if (this.trigger && this.view.mode === 'flak' && this.canFire()) { this.held = true; c.fireFlak(true); } },
+      fire: (key) => { if (key || this.view.mode !== 'outside') this.command('fire'); }, zoom: () => { if (this.view.mode === 'outside') { this.outside.recentre(this.world); return; } this.zoomTarget = this.zoomTarget > 1.3 ? 1 : MAX_ZOOM[this.view.mode]; }, lock: () => {},
     };
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.state === 'play' && !params.has('test')) this.pause(true); });
   }
@@ -193,7 +195,7 @@ class Game {
   force(mode) { if (this.pendingMode) { this.pendingMode = null; this.fade.then = null; if (this.view.mode === mode) { this.fadeIn(); return; } } this.setMode(mode); }
   setMode(mode, now) {
     if (this.view.mode === mode || this.pendingMode === mode) return; const apply = () => {
-      const prev = this.view.mode; this.view.mode = mode; this.pendingMode = null; this.zoomTarget = this.view.zoom = 1; this.sub?.setView?.(mode); const c = this.sim?.cmd; if (mode !== 'flak') c?.manFlak?.(false); c?.manGun(mode === 'gun'); if (mode === 'flak') this.toFlak(c);
+      const prev = this.view.mode; this.view.mode = mode; this.pendingMode = null; this.armT = this.time + ((prev === 'gun' || prev === 'flak') && mode !== 'gun' && mode !== 'flak' ? 1.2 : 0.3); this.zoomTarget = this.view.zoom = 1; this.sub?.setView?.(mode); const c = this.sim?.cmd; if (mode !== 'flak') c?.manFlak?.(false); c?.manGun(mode === 'gun'); if (mode === 'flak') this.toFlak(c);
       if (mode === 'outside') { this.backBearing = this.view.bearing; this.outside.enter(this.world); } else if (prev === 'outside') { this.view.bearing = this.backBearing ?? this.view.bearing; this.view.pitch = 0; }
       if (mode === 'control' || prev === 'control') { this.controlYaw = this.controlPitch = 0; } if (mode === 'gun' && prev !== 'gun') this.view.pitch = 1 * DEG;
       if (mode === 'periscope' && this.view.pitch < -8 * DEG) this.view.pitch = 0; if (mode === 'bridge' || mode === 'periscope') this.view.pitch = clamp(this.view.pitch, -6 * DEG, 6 * DEG); this.fadeIn(); this.bus.emit('viewChanged', { mode });
@@ -221,7 +223,7 @@ class Game {
     v.zoom = damp(v.zoom, this.zoomTarget, 9, dt);
     const ad = i.axis('KeyA', 'KeyD'); if (ad !== 0) { c.setRudder(ad); this.steering = true; } else if (this.steering) { c.setRudder(0); this.steering = false; }
     if (v.mode === 'gun') c.aimGun(v.bearing, v.pitch);
-    if (v.mode === 'flak') { c.aimFlak?.(v.bearing, v.pitch); if (this.held !== !!this.trigger) { this.held = !!this.trigger; c.fireFlak?.(this.held); } }
+    if (v.mode === 'flak') { c.aimFlak?.(v.bearing, v.pitch); const on = !!this.trigger && this.canFire(); if (this.held !== on) { this.held = on; c.fireFlak?.(on); } }
     v.binoculars = v.mode === 'bridge' && v.zoom > 1.6;
   }
   project(x, y, z) { const p = this.tmp.set(x, y, z).project(this.camera); const o = this._pr || (this._pr = {}); o.x = (p.x * 0.5 + 0.5) * innerWidth; o.y = (0.5 - p.y * 0.5) * innerHeight; o.visible = p.z < 1 && Math.abs(p.x) < 1.1 && Math.abs(p.y) < 1.1; return o; }
