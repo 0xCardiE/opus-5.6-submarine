@@ -1,14 +1,14 @@
 // node test/scenarios.test.mjs
 import { SCENARIOS } from '../src/world/scenarios.js'; import { createTerrain } from '../src/world/terrain.js'; import { SHIP_TYPES } from '../src/core/shipdata.js';
 let fails = 0; const ok = (c, m) => { if (!c) { fails++; console.log('FAIL', m); } };
-const words = (s) => s.trim().split(/\s+/).length, KINDS = ['sinkTarget', 'sinkTonnage', 'sinkCount', 'escape', 'survive'], ROLES = ['convoy', 'escort-ahead', 'escort-flank', 'escort-rear', 'patrol', 'anchored'];
+const words = (s) => s.trim().split(/\s+/).length, KINDS = ['sinkTarget', 'sinkTonnage', 'sinkCount', 'escape', 'survive', 'shootDown'], ROLES = ['convoy', 'escort-ahead', 'escort-flank', 'escort-rear', 'patrol', 'anchored'];
 /** coarse flood fill: can a ship that needs `need` m of water get from a to b? returns path length or -1 */
 export function route(t, a, b, need, cell = 50) {
   const B = t.bounds, n = Math.floor((B.maxX - B.minX) / cell) + 1, id = (p) => Math.round((p.z - B.minZ) / cell) * n + Math.round((p.x - B.minX) / cell), seen = new Int32Array(n * n).fill(-1), q = [id(a)], end = id(b); seen[q[0]] = 0;
   for (let i = 0; i < q.length; i++) { const k = q[i]; if (k === end) return seen[k] * cell; const cx = k % n, cz = (k / n) | 0; for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const x = cx + dx, z = cz + dz; if (x < 0 || z < 0 || x >= n || z >= n) continue; const m = z * n + x; if (seen[m] >= 0 || t.heightAt(x * cell + B.minX, z * cell + B.minZ) > -need) continue; seen[m] = seen[k] + 1; q.push(m); } }
   return -1;
 }
-ok(SCENARIOS.length === 5, 'five scenarios');
+ok(SCENARIOS.length === 6, 'six scenarios');
 for (const s of SCENARIOS) {
   const t0 = performance.now(), t = createTerrain(s), ms = performance.now() - t0, P = s.player, names = new Set(s.ships.map((q) => q.name)); let near = 1e9;
   ok(names.size === s.ships.length, s.id + ' duplicate names'); const iw = words(s.intro), hw = words(s.history); ok(iw >= 60 && iw <= 110, `${s.id} intro ${iw} words`); ok(hw >= 40 && hw <= 80, `${s.id} history ${hw} words`);
@@ -26,6 +26,6 @@ for (const s of SCENARIOS) {
     const e = s.objectives.find((o) => o.escape).escape, tg = s.ships.find((q) => q.isTarget); info = `escape route ${route(t, tg, e, 6)} m, submerged route to target ${route(t, P, tg, 18)} m, outline ${t.outline.length} lines / ${t.outline.reduce((n, l) => n + l.length, 0)} pts`;
     const f0 = performance.now(); let u = 0; for (let i = 0; i < 1e6; i++) u += t.heightAt((i * 37) % 9000, (i * 91) % 9000); info += `, heightAt ${(performance.now() - f0).toFixed(0)} ns`;
   }
-  console.log(`${s.id.padEnd(11)} ships ${s.ships.length} nearest ${near | 0} m, words ${iw}/${hw}, bake ${ms.toFixed(0)} ms ${info}`);
+  console.log(`${s.id.padEnd(11)} ships ${s.ships.length} nearest ${near < 1e9 ? near | 0 : '-'} m, words ${iw}/${hw}, bake ${ms.toFixed(0)} ms ${info}`);
 }
 console.log(fails ? `${fails} failures` : 'all ok'); process.exit(fails ? 1 : 0);

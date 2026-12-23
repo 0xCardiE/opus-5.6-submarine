@@ -1,8 +1,11 @@
-// The five missions. Pure data (angles in radians, speeds in knots, metres; x = east, z = south).
+// The six missions. Pure data (angles in radians, speeds in knots, metres; x = east, z = south).
 // Objective kinds:
 //   sinkTarget  target = ship name | sinkCount amount = number of ships (non-escort) | sinkTonnage amount = tons
 //   escape      reach the circle escape{x,z,r} alive, counts only after all required sink objectives are done
 //   survive     after all required sink objectives are done, shake off the hunters (alert back to 0/1, or no escort within ~4 km)
+//   shootDown   amount = planes shot down by the flak, counts from the start
+// air: { mode:'waves', first, gap:[a,b] (quiet seconds between waves), waves:[[ [type, nation], .. ], ..], repeat (the last n waves come again), skill 0..3, rounds, crew (aim error factor) }
+//   or { mode:'cover', orbit (m), planes:[[type, nation], ..], relief (s), skill } = planes that circle over the ships and attack only what they see
 // Extra keys beyond the contract: seaDepth (open sea bed, m), time (local clock at the start), result (one-line historical score).
 const D = Math.PI / 180;
 /** place ships relative to a formation: fwd / right metres from a guide position on heading h */
@@ -57,6 +60,7 @@ export const SCENARIOS = [
       { id: 'away', text: 'Survive the depth charges and break contact', kind: 'survive' },
       { id: 'urakaze', text: 'Sink the destroyer Urakaze', kind: 'sinkTarget', target: 'Urakaze', optional: true },
     ],
+    air: { mode: 'cover', orbit: 1500, planes: [['bomber', 'jp'], ['torpedo', 'jp'], ['fighter', 'jp']], relief: 260, skill: 1 },
     radar: false, searchlights: false, limit: 20000,
   },
   {
@@ -121,7 +125,30 @@ export const SCENARIOS = [
       { id: 'away', text: 'Evade the escorts', kind: 'survive' },
       { id: 'second', text: 'Sink a second liner', kind: 'sinkCount', amount: 2, optional: true },
     ],
+    air: { mode: 'cover', orbit: 1700, planes: [['bomber', 'it']], relief: 600, skill: 0 },
     radar: false, searchlights: true, limit: 18000,
+  },
+  {
+    id: 'biscay', title: 'Stay Up and Fight', date: '12 July 1943', time: '13:30', place: 'Bay of Biscay, west of Brest',
+    boat: 'type7', boatName: 'U-441', captain: 'Kapit\u00e4nleutnant G\u00f6tz von Hartmann', env: 'biscay', terrain: null, difficulty: 4, seaDepth: 4200,
+    intro: 'Every boat must cross the Bay of Biscay to reach the Atlantic, and aircraft hunt here all day. Your orders are new: do not hide, stay on the surface and fight. U-441 carries extra flak guns and a larger crew for this work. The sky is wide and there is no friend in it. Keep your speed, turn when a plane starts its run, and fire in short bursts. You can dive, but under water you are slow, and the planes will wait. Shoot down two aircraft and reach the western edge of the Bay.',
+    history: 'In 1943 U-441 became a "flak boat", built to fight aircraft. On 24 May she shot down a Sunderland, and its crew of eleven died. On 12 July three Beaufighters of 248 Squadron attacked her. Ten of her men were killed and thirteen were wounded, with all officers among them except the doctor, Paul Pfaffinger. He took command and brought the boat home to Brest. The flak boats were soon given up.',
+    result: 'U-441 came home under her doctor. The flak boats were a failure.',
+    player: { x: 0, z: 0, heading: 262 * D, depth: 0, telegraph: 5 }, torpedoes: 4, gunAmmo: 40, bow: 4, stern: 1,
+    ships: [],
+    objectives: [
+      { id: 'planes', text: 'Shoot down two aircraft', kind: 'shootDown', amount: 2 },
+      { id: 'west', text: 'Cross to the western edge of the Bay', kind: 'escape', escape: { x: -4150, z: 580, r: 450 } },
+      { id: 'four', text: 'Shoot down four aircraft', kind: 'shootDown', amount: 4, optional: true },
+    ],
+    air: { mode: 'waves', first: 22, gap: [30, 45], skill: 2, rounds: 800, repeat: 2, waves: [
+      [['bomber', 'uk']],
+      [['bomber', 'us'], ['bomber', 'uk']],
+      [['fighter', 'uk'], ['fighter', 'uk'], ['fighter', 'uk']],
+      [['bomber', 'us'], ['fighter', 'uk']],
+      [['bomber', 'uk'], ['bomber', 'us']],
+    ] },
+    radar: false, searchlights: false, limit: 12000,
   },
 ];
 export const getScenario = (id) => SCENARIOS.find((s) => s.id === id);

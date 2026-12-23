@@ -98,3 +98,39 @@ MISSIONS (env names match ENV_PRESETS)
 CONTROLS (lead implements input; HUD shows them): W/S engine order, A/D rudder, Q/E depth -/+5 m, X surface, C periscope depth, V dive deep, P periscope up/down,
  G deck gun, B bridge, mouse look, wheel or right button zoom, L lock target, Space or left click fire, F salvo 1/2/4, T steer to view bearing, click on sonar dial = steer there,
  N silent running, M chart, , and . time compression, H help, Esc pause.
+
+=====================================================================
+VERSION 2 - AIR WAR, LOSS DETAIL, OUTSIDE CAMERA, REPAIRS (ideas and code from the owner's other game, 0xCardiE/submarine)
+=====================================================================
+One deviation from version 1: the audio module ships small mp3 files under assets/ (crew voices, four boat cues). Everything else stays procedural.
+Everything new must be additive: a world without the new arrays (menu scene, old tests) must still run. Read with `world.aircraft || []`.
+
+WORLD additions
+ world.aircraft [{ id, type:'bomber'|'torpedo'|'fighter', nation, x,y,z, heading, pitch, bank (rad, + = right wing down), speed (m/s), hp, maxHp, smoke 0..1,
+                   state:'search'|'hold'|'attack'|'release'|'away'|'home'|'falling' }]           falling planes leave the array at the crash
+ world.bombs    [{ id, x,y,z, vx,vy,vz }]          world.airTorpedoes [{ id, x,y,z, heading, speed, inAir, run }]    (y >= 0 while it falls, about -3 when it runs)
+ world.flakShells [{ id, x,y,z, vx,vy,vz, owner:'player'|'crew'|'ship' }]        tracers
+ player.flak { manned, yaw (relative to the bow, rad), pitch, drum, drumSize, rounds, reload 0..1 (1 = ready), firing }
+ player.systems { engines, batteries, periscope, tubes, pumps, flak: each 0..1 health }     player.repair { priority: key|null, job: key|null, progress 0..1 }
+ world.survivors [{ id, x, z, kind:'lifeboat'|'raft'|'swimmers', people, heading, shipName, t0, rescued:boolean }]
+ world.slicks   [{ id, x, z, r (m), lit 0..1, t0 }]  oil on the water, can burn       world.stats.rescued, world.stats.planes  numbers
+ ship.parts     { funnel:0..1, mast:0..1, bridge:0..1, ... } 1 = whole, 0 = shot away (optional)
+BUS additions
+ aircraftSighted{count,bearing} aircraftAttack{plane} aircraftHit{plane,pos} aircraftDown{plane,pos} aircraftCrash{pos} aircraftGone{}
+ flakFired{owner,pos,dir} flakEmpty{} flakReload{} bombDropped{pos,plane} bombExplode{pos,distance} airTorpedoDropped{pos} airTorpedoHit{pos}
+ shipCollapse{ship,pos,part} slickLit{pos} survivorsSeen{pos,people} survivorsRescued{people} systemDamaged{key,health} systemRepaired{key} viewChanged{mode}
+VIEW additions   view.mode 'flak' (first person at the flak gun, surfaced only) and 'outside' (orbit camera, any depth). view.outside = { target:'boat'|'stern'|'torpedo'|'ship', under:boolean }
+CMD additions    cmd.manFlak(on) cmd.aimFlak(yawAbs, pitch) cmd.fireFlak(held:boolean) cmd.reloadFlak() cmd.setRepair(key|null)
+KEYS             K flak gun, O outside camera (again = next target, Esc or B/P/G leaves), R repair priority (cycles) or, at the flak gun, change the drum.
+OWNERS v2
+ AIR   src/sim/air.js src/sim/sim.js src/sim/weapons.js src/sim/ai.js src/sim/objectives.js src/world/scenarios.js src/core/envpresets.js src/models/aircraft.js src/fx/air.js test/air.test.mjs
+ LOSS  src/sim/damage.js src/sim/survivors.js src/models/ships.js src/models/ships/* src/models/shipmaterial.js src/fx/* (except air.js) test/loss.test.mjs
+ CREW  src/main.js src/ui/* src/sim/player.js src/sim/repairs.js src/models/submarine.js src/models/sub/* src/core/input.js src/render/* index.html test/crew.test.mjs
+ LEAD  src/audio/* assets/* docs/* README.md tools/* package.json src/credits.js
+MODULES
+ src/sim/air.js        export initAir(S), stepAir(S, dt), airCommands(S) -> { manFlak, aimFlak, fireFlak, reloadFlak }   (AIR wires them in sim.js)
+ src/sim/survivors.js  export initSurvivors(S), stepSurvivors(S, dt)      (LOSS writes; AIR wires them in sim.js with a guarded, optional import order: call after stepShips)
+ src/sim/repairs.js    export initRepairs(S), stepRepairs(S, dt), damageSystems(S, amount, cause), setRepair(S, key)    (CREW writes; AIR wires init/step/cmd.setRepair in sim.js)
+ src/models/aircraft.js export createAircraft(type, nation, ctx) -> { group, update(dt, plane), dispose() }    bow toward -z like ships
+ src/fx/air.js         export createAirFX(ctx) -> { group, update(dt, world), reset(), dispose() }  owns plane models, bombs, air torpedoes, tracers, flak puffs, smoke trails, crash and bomb columns.
+                       CREW creates it in main.js next to createEffects, calls reset() at mission start and update() every tick, also in the paused-safe way.

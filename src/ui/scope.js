@@ -4,6 +4,7 @@ import { SCOPE_R } from './layout.js';
 import { C, Surface, text, polar, pad3, mmss, plate } from './draw.js';
 import { contactColor } from './sonar.js';
 import { dims } from './silhouettes.js';
+import { Sky, eachPlane, planeMark, planeColor } from './sky.js';
 const STEPS = [.05, .1, .2, .5, 1, 2, 5, 10], ARC = 50 * DEG, GUN_V = 680, G = 9.81;
 // soft dark plate that keeps the firing advice readable over glitter
 const shade = (g, x, y, U) => { g.save(); g.translate(x, y); g.scale(1, .2); const w = 190 * U, k = g.createRadialGradient(0, 0, 0, 0, 0, w); k.addColorStop(0, 'rgba(2,6,8,.62)'); k.addColorStop(.6, 'rgba(2,6,8,.45)'); k.addColorStop(1, 'rgba(2,6,8,0)'); g.fillStyle = k; g.fillRect(-w, -w, 2 * w, 2 * w); g.restore(); };
@@ -26,12 +27,12 @@ export function firingAdvice(world) {
 }
 const TONE = { dim: 'rgba(233,223,196,.72)', warn: '#ffc56b', good: '#b9f5b0' };
 export class Optics {
-  constructor() { this.s = new Surface('sk-optics'); this.el = this.s.el; this.el.setAttribute('aria-hidden', 'true'); }
+  constructor() { this.sky = new Sky(); this.s = new Surface('sk-optics'); this.el = this.s.el; this.el.setAttribute('aria-hidden', 'true'); }
   draw(world, view, W, H, U) {
-    const s = this.s; s.size(W, H, Math.min(2, Math.max(1, Math.sqrt(3.4e6 / (W * H))))); const g = s.begin(), m = view.mode; if (m === 'control' || m === 'menu') { if (m === 'control') this.tape(g, world, world.player.heading, W, U, true); return; }
+    const s = this.s; s.size(W, H, Math.min(2, Math.max(1, Math.sqrt(3.4e6 / (W * H))))); const g = s.begin(), m = view.mode; if (m === 'control' || m === 'menu' || m === 'outside') { if (m === 'control') this.tape(g, world, world.player.heading, W, U, true); return; }
     const f = (H / 2) / Math.tan((view.fov || .8) / 2); this.f = f;
     if (m === 'periscope') this.periscope(g, world, view, W, H, U, f);
-    else { if (view.binoculars) this.binoculars(g, W, H, f, U); if (m === 'gun') this.gun(g, view, W, H, f, U); this.marks(g, world, view, W, H, f, U); this.tape(g, world, view.bearing, W, U); if (view.zoom > 1.05) text(g, `×${view.zoom.toFixed(1)}`, W / 2, 66 * U, 14 * U, { color: C.ivory, halo: 'rgba(0,0,0,.6)', ls: .05 }); if (world.player.tdc?.targetId != null && m === 'bridge') { const a = firingAdvice(world); shade(g, W / 2, H * .70 + 9 * U, U); text(g, a.text, W / 2, H * .70, 21 * U, { color: TONE[a.tone], halo: 'rgba(0,0,0,.65)', ls: .08 }); text(g, a.sub, W / 2, H * .70 + 21 * U, 12.5 * U, { color: TONE.dim, halo: 'rgba(0,0,0,.65)', ls: .1 }); } }
+    else { if (view.binoculars) this.binoculars(g, W, H, f, U); if (m === 'gun') this.gun(g, view, W, H, f, U); this.sky.px = world.player.x; this.sky.pz = world.player.z; this.sky.marks(g, world, view, W, H, f, U); if (m === 'flak') this.sky.flak(g, world, view, W, H, U); else this.marks(g, world, view, W, H, f, U); this.tape(g, world, view.bearing, W, U); if (view.zoom > 1.05) text(g, `×${view.zoom.toFixed(1)}`, W / 2, 66 * U, 14 * U, { color: C.ivory, halo: 'rgba(0,0,0,.6)', ls: .05 }); if (world.player.tdc?.targetId != null && m === 'bridge') { const a = firingAdvice(world); shade(g, W / 2, H * .70 + 9 * U, U); text(g, a.text, W / 2, H * .70, 21 * U, { color: TONE[a.tone], halo: 'rgba(0,0,0,.65)', ls: .08 }); text(g, a.sub, W / 2, H * .70 + 21 * U, 12.5 * U, { color: TONE.dim, halo: 'rgba(0,0,0,.65)', ls: .1 }); } }
   }
   line(g, col, w, path) { g.beginPath(); path(); g.strokeStyle = 'rgba(0,0,0,.5)'; g.lineWidth = w + 1.6; g.stroke(); g.strokeStyle = col; g.lineWidth = w; g.stroke(); }
   _reticle(g, w, f, U) {
@@ -45,6 +46,7 @@ export class Optics {
     const cx = W / 2, cy = H / 2, R = H * SCOPE_R, s = this.s, p = world.player, r = R * .925, k = f / r, span = 34 * DEG; g.save(); g.beginPath(); g.arc(cx, cy, R - 1, 0, TAU); g.clip();
     s.blit(s.layer('ret', f.toFixed(0), (q, w) => this._reticle(q, w, f, U), R * 2, R * 2), cx - R, cy - R);
     this.marks(g, world, view, W, H, f, U);
+    this.sky.marks(g, world, view, W, H, f, U);
     // bearing scale engraved along the top of the rim; it moves with the picture
     const kk = g.createRadialGradient(cx, cy, R * .8, cx, cy, R); kk.addColorStop(0, 'rgba(0,0,0,0)'); kk.addColorStop(.5, 'rgba(0,0,0,.42)'); kk.addColorStop(1, 'rgba(0,0,0,.75)'); g.fillStyle = kk; g.beginPath(); g.arc(cx, cy, R, -Math.PI / 2 - span * 1.15, -Math.PI / 2 + span * 1.15); g.arc(cx, cy, R * .8, -Math.PI / 2 + span * 1.15, -Math.PI / 2 - span * 1.15, true); g.fill();
     const st = STEPS.find((q) => q * DEG * k * r >= 6.5 * U) || 10, b0 = view.bearing / DEG, half = span / k / DEG, lab = st < .2 ? 1 : st < 1 ? 5 : 10; g.strokeStyle = C.ivory;
@@ -86,6 +88,7 @@ export class Optics {
     const w = Math.min(430 * U, W * .36), h = 40 * U, x = (W - w) / 2, y = 10 * U, s = this.s, p = world.player, span = 84 * DEG, k = w / span, cx = W / 2; s.blit(s.layer('tape', 1, (q, a, b) => plate(q, 0, 0, a, b, 4), w, h), x, y); g.save(); g.beginPath(); g.rect(x + 4, y + 2, w - 8, h - 4); g.clip(); const b0 = bearing / DEG;
     for (let d = Math.ceil((b0 - 45) / 5) * 5; d < b0 + 45; d += 5) { const X = cx + (d - b0) * DEG * k, big = d % 15 === 0; g.globalAlpha = 1 - Math.pow(Math.abs(X - cx) / (w / 2), 3) * .85; g.strokeStyle = C.ivory; g.lineWidth = big ? 1.4 : .8; g.beginPath(); g.moveTo(X, y + h - 3 * U); g.lineTo(X, y + h - (big ? 11 : 7) * U); g.stroke(); if (big) { const n = ((d % 360) + 360) % 360, q = { 0: 'N', 45: 'NE', 90: 'E', 135: 'SE', 180: 'S', 225: 'SW', 270: 'W', 315: 'NW' }[n]; text(g, q || String(n).padStart(3, '0'), X, y + h * .44, (q ? 16 : 13) * U, { color: q ? '#ffe2a0' : C.ivory }); } } g.globalAlpha = 1;
     const at = (b) => cx + wrapPi(b - bearing) * k; for (const c of world.contacts) { const X = at(c.bearing); if (Math.abs(X - cx) > w / 2) continue; const lk = c.shipId === p.tdc?.targetId; g.fillStyle = contactColor(c, lk); g.beginPath(); g.arc(X, y + 6 * U, (lk ? 3.6 : 2.6) * U, 0, TAU); g.fill(); }
+    eachPlane(world, (q, d, b) => { const X = at(b); if (Math.abs(X - cx) < w / 2) planeMark(g, X, y + 9 * U, 0, U * .9, planeColor(q)); });
     if (p.orderedHeading != null) { const X = at(p.orderedHeading); g.fillStyle = C.brassHi; g.beginPath(); g.moveTo(X, y + h - 10 * U); g.lineTo(X - 6 * U, y + h); g.lineTo(X + 6 * U, y + h); g.fill(); }
     if (!own) { const X = at(p.heading); g.strokeStyle = '#ff7a55'; g.lineWidth = 2; g.beginPath(); g.moveTo(X, y); g.lineTo(X, y + h); g.stroke(); } g.restore();
     g.fillStyle = '#ffefc8'; g.strokeStyle = 'rgba(0,0,0,.7)'; g.lineWidth = 1; g.beginPath(); g.moveTo(cx, y + h - 6 * U); g.lineTo(cx - 5 * U, y + h + 4 * U); g.lineTo(cx + 5 * U, y + h + 4 * U); g.closePath(); g.fill(); g.stroke(); void wrap2pi;

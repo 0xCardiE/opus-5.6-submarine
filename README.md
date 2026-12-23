@@ -1,12 +1,14 @@
 # Silent Killer
 
-Silent Killer is a submarine game set in World War II. It runs in a web browser. You command one submarine in five missions from history. You must sink the target and stay hidden from the escorts (the warships that protect the target).
+Silent Killer is a submarine game set in World War II. It runs in a web browser. You command one submarine in six missions from history. In five missions, you must sink the target and stay hidden from the escorts (the warships that protect the target). In the sixth mission, you fight aircraft on the surface.
 
-This is a non-commercial demo. Claude Opus 5.6 made it. All models, textures, and sounds come from code. The game does not contain image, model, or audio files.
+This is a non-commercial demo. Claude Opus 5.6 made it. All models and textures come from code, and most sounds do too. The game contains small audio files for the crew voices and for four boat sounds.
+
+Some sounds and ideas come from [Eternal Patrol: Adriatic](https://github.com/0xCardiE/submarine), a different submarine game by the same owner. A computer program made the crew voices.
 
 **[Play the game](https://0xcardie.github.io/opus-5.6-submarine/)**
 
-![The main menu with the five missions](docs/images/menu.jpg)
+![The main menu with the missions](docs/images/menu.jpg)
 
 | Periscope | Control room | Scapa Flow |
 |---|---|---|
@@ -21,8 +23,9 @@ This is a non-commercial demo. Claude Opus 5.6 made it. All models, textures, an
 | The Bull of Scapa Flow | 14 October 1939 | Scapa Flow, Orkney | U-47 |
 | Galloping Ghost | 23 January 1945 | Namkwan Harbor, China | USS Barb |
 | Red Count at Sunset | 24 May 1941 | Off Sicily | HMS Upholder |
+| Stay Up and Fight | 12 July 1943 | Bay of Biscay | U-441 |
 
-The missions follow real events. Some escorts, ship names, and positions are not historical. They make the missions playable.
+The missions follow real events. Some escorts, ship names, aircraft, and positions are not historical. They make the missions playable.
 
 ## Play the game on your computer
 
@@ -52,6 +55,23 @@ The game does not need a server program. It does not work if you open `index.htm
 6. Press `Space` to fire.
 7. Press `V` to dive deep. Press `N` for silent running, which decreases the noise of the boat.
 
+## Aircraft
+
+Aircraft attack a boat on the surface in daylight. Do these steps when the crew reports an aircraft:
+
+1. Press `K` to go to the flak gun. The view turns to the nearest aircraft.
+2. Aim at the small ring in front of the aircraft.
+3. Hold `Space` and fire in short bursts.
+4. Press `R` to change the drum when the aircraft goes away.
+
+You can also press `V` to dive. The aircraft cannot find you in deep water.
+
+## Damage and survivors
+
+A hit can damage six systems, such as the engines or the pumps. One repair crew does one job at a time. Press `R` to select the first job.
+
+Lifeboats appear after a ship sinks. To help the people, surface near them and decrease your speed to less than 3 knots.
+
 ## Controls
 
 | Key | Action |
@@ -66,6 +86,9 @@ The game does not need a server program. It does not work if you open `index.htm
 | `L` `F` `Space` | Lock the target, change the salvo (torpedoes for each shot), fire |
 | `T` | Steer to the direction of your view |
 | `N` | Silent running |
+| `K` | Flak gun, the small fast gun against aircraft. Hold `Space` to fire |
+| `R` | Select the first repair. At the flak gun: change the drum (the round magazine) |
+| `O` | Outside camera. Press `O` again for the next view and `Esc` to go back |
 | `M` | Chart |
 | `,` `.` | Slower or faster time |
 | `Tab` | Release or capture the mouse cursor |
@@ -82,6 +105,7 @@ The game does not need a server program. It does not work if you open `index.htm
 | `src/world` | Missions, coasts, and harbours |
 | `src/ui` | Instruments, chart, and menus |
 | `src/audio` | Sound and music |
+| `assets` | Audio files: crew voices and boat sounds |
 | `test` | Tests and one test page for each asset |
 
 Run `npm test` for the simulation tests and the mission tests.

@@ -8,4 +8,5 @@ await build({ ...common, entryPoints: [at('src/audio/bake-worker.js')], outfile:
 await build({ entryPoints: [at('css/style.css')], minify: true, outfile: path.join(out, 'style.css') });
 const html = fs.readFileSync(at('index.html'), 'utf8').replace('css/style.css', 'style.css').replace(/<script type="importmap">.*?<\/script>\n/s, '').replace('./src/main.js', './game.js');
 fs.writeFileSync(path.join(out, 'index.html'), html); fs.copyFileSync(at('vendor/THREE-LICENSE'), path.join(out, 'THREE-LICENSE.txt')); fs.copyFileSync(at('CREDITS.md'), path.join(out, 'CREDITS.md'));
+fs.cpSync(at('assets'), path.join(out, 'assets'), { recursive: true });
 for (const f of fs.readdirSync(out)) console.log(f.padEnd(22), (fs.statSync(path.join(out, f)).size / 1024).toFixed(0) + ' KB');

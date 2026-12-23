@@ -29,7 +29,7 @@ export class Ambience {
     this.i = damp(this.i, in_ ? 1 : 0, 5, dt); this.o = damp(this.o, in_ ? 0 : 1, 5, dt); const { o, i } = this, hush = p.silent ? 1 : 0;
     const env = ENV_PRESETS[world.scenario?.env] || ENV_PRESETS.tropic, hs = env.sea.hs, spd = Math.abs(p.speed || 0), v = clamp(spd / 9.5);
     // world outside is muffled when we listen through the hull
-    glide(m.outLP.frequency, in_ ? lerp(1500, 620, sunk) : 17000, now, 0.12);
+    glide(m.outLP.frequency, in_ ? lerp(2600, 1250, sunk) : 17000, now, 0.12);
     // wind
     if ((t.gust -= dt) < 0) { t.gust = rnd(0.8, 3.2); this.g1 = Math.random() ** 1.4; } this.gust = damp(this.gust, this.g1, 0.9, dt);
     const w = 0.35 + 0.28 * hs, head = 0.8 + 0.4 * v; L.wind.set(o * (0.16 + 0.34 * this.gust) * w * head, 1, 300 + 420 * this.gust * (0.6 + 0.3 * hs)); L.wire.set(o * 0.1 * Math.max(0, this.gust - 0.35) * w, 1, 820 + 620 * this.gust); L.rain.set(o * 0.12 * (env.rain || 0));

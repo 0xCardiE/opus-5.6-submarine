@@ -24,11 +24,15 @@ export const P = {
   ball: preset({ life: 6.5, s0: 4, s1: 19, sp: 0.4, col: [0.05, 0.042, 0.036], a: 0.96, fi: 0.01, fo: 0.45, drag: 1.5, buoy: 7, heat: 1.45, cool: 0.6, soft: 0.2, spin: 0.2 }),
   flame: preset({ kind: K.FLAME, life: 1.2, s0: 1.9, s1: 2.7, sp: 0.5, col: [0.06, 0.05, 0.04], a: 0.95, fi: 0.2, fo: 0.5, drag: 0.6, buoy: 2, wind: 0.5, heat: 1.0, soft: 0.12 }),
   fireSmoke: preset({ life: 40, s0: 2.4, s1: 32, sp: 0.68, col: [0.04, 0.037, 0.035], a: 0.8, fi: 0.02, fo: 0.3, drag: 0.35, buoy: 2.3, heat: 1.05, cool: 0.9, soft: 0.2, spin: 0.05 }),
+  oilFlame: preset({ kind: K.FLAME, life: 2.2, s0: 3.4, s1: 5.6, sp: 0.5, col: [0.05, 0.04, 0.035], a: 0.9, fi: 0.25, fo: 0.4, drag: 0.7, buoy: 1.6, wind: 0.6, heat: 0.72, soft: 0.2 }),
+  oilSmoke: preset({ life: 44, s0: 4.5, s1: 40, sp: 0.66, col: [0.022, 0.02, 0.019], a: 0.88, fi: 0.03, fo: 0.35, drag: 0.35, buoy: 2.5, heat: 0.85, cool: 0.8, soft: 0.3, spin: 0.05 }),
   // light
   flash: preset({ kind: K.GLOW, life: 0.16, s0: 1, s1: 1.5, col: [1, 0.72, 0.4], a: 1, fi: 0, fo: 0.3, drag: 0, wind: 0, heat: 6, cool: 7, spin: 0, push: 0.4 }),
   spark: preset({ kind: K.STREAK, life: 1.1, s0: 0.09, s1: 0.03, col: [1, 0.55, 0.2], a: 1, fi: 0, fo: 0.4, drag: 0.5, grav: 1, wind: 0, heat: 9, cool: 1.6, tr: 0.035, push: 0 }),
   ember: preset({ kind: K.STREAK, life: 4, s0: 0.1, s1: 0.04, col: [1, 0.42, 0.12], a: 1, fi: 0.02, fo: 0.4, drag: 0.6, buoy: 2.4, heat: 5, cool: 0.6, tr: 0.05, push: 0 }),
   // below the surface
   bubbles: preset({ kind: K.MIST, life: 7, s0: 1, s1: 6, sp: 0.5, col: [0.7, 0.85, 0.9], a: 0.5, fi: 0.03, fo: 0.3, drag: 1.2, buoy: 1.6, wind: 0, soft: 0.1, under: 1 }),
+  stream: preset({ kind: K.MIST, life: 11, s0: 0.22, s1: 2.6, sp: 0.8, col: [0.5, 0.68, 0.74], a: 0.2, fi: 0.05, fo: 0.45, drag: 1.0, buoy: 2.4, wind: 0, soft: 0.1, under: 1 }),
+  silt: preset({ life: 26, s0: 3, s1: 16, sp: 0.6, col: [0.10, 0.10, 0.08], a: 0.4, fi: 0.05, fo: 0.3, drag: 0.6, buoy: 0.05, wind: 0, soft: 0.4, under: 1 }),
   uflash: preset({ kind: K.GLOW, life: 0.5, s0: 14, s1: 30, col: [0.6, 0.9, 1], a: 1, fi: 0, fo: 0.2, drag: 0, wind: 0, heat: 9, cool: 5, under: 1 }),
 };

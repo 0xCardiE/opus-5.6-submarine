@@ -5,6 +5,10 @@ Some sources have a licence that does not permit commercial use. Do not sell thi
 
 | Source | Author | Licence | Used for |
 |---|---|---|---|
+| [Eternal Patrol: Adriatic](https://github.com/0xCardiE/submarine) | 0xCardiE | own work of the project owner | Sound engine, boat cues and crew voices; air raids and flak gun; breaking ships, fires, oil and survivors; outside camera and repair crew (adapted) |
+| [U-441 patrols and losses](https://uboat.net/boats/u441.htm) | uboat.net | facts only, no text copied | Dates, aircraft and casualties of the sixth mission |
+| [German submarine U-441](https://en.wikipedia.org/wiki/German_submarine_U-441) | Wikipedia contributors | CC BY-SA 4.0; facts only, no text copied | Flak boat conversion and the action of 12 July 1943 |
+| [Aircraft losses to U-boats](https://uboat.net/history/aircraft_losses.htm) | uboat.net | facts only, no text copied | Aircraft types that attacked U-boats in the Bay of Biscay |
 | [Auroras](https://www.shadertoy.com/view/XtGGRt) | nimitz (@stormoid) | unknown in the ports read; Shadertoy default is CC BY-NC-SA 3.0 | Aurora curtains: triNoise2d footprint, march and colour ramp. Read through the ports https://gist.github.com/makisho/cfe20d80537384af26fa67bf76189576 and https://godotshaders.com/shader/aurora-sky-shader/ |
 | [Aurora sky shader (Godot port)](https://godotshaders.com/shader/aurora-sky-shader/) | BluePhoenix1 | CC0 | Idea of fewer, jittered steps in the aurora march |
 | [three.js Sky.js (cloud slab)](https://github.com/mrdoob/three.js/blob/dev/examples/jsm/objects/Sky.js) | three.js authors | MIT | Curved cloud shell intersection, dual-lobe phase, powder and multiple-scatter terms, limb-darkened sun disc |
@@ -13,6 +17,7 @@ Some sources have a licence that does not permit commercial use. Do not sell thi
 | [Designing Sound, Practical 31: Explosions (Pure Data patches)](https://mitp-content-server.mit.edu/books/content/sectbyfn/books_pres_0/8375/designing_sound.zip/practical31.html) | Andy Farnell | unknown | Layered explosion structure (blast, fireball, shockwave, pressure wave) re-implemented in JavaScript in src/audio/bank.js |
 | [reverbGen](https://github.com/adelespinasse/reverbGen) | adelespinasse | Apache-2.0 | Idea for generated impulse responses: decaying noise, fade-in and a low-pass that closes along the tail (own code in src/audio/dsp.js) |
 | [engine-sound-generator](https://github.com/Antonio-R1/engine-sound-generator) | Antonio-R1 | MIT | Idea of an engine built from individual ignition pulses that feed exhaust resonances (own code for the diesel loop in src/audio/bank.js) |
+| [Kokoro-82M text-to-speech](https://huggingface.co/hexgrad/Kokoro-82M) | hexgrad | Apache-2.0 | Computer-generated crew voices in assets/voice, taken from Eternal Patrol: Adriatic |
 | [three.js](https://github.com/mrdoob/three.js) | three.js authors | MIT | WebGL renderer |
 | [Heartfelt (rain on glass)](https://www.shadertoy.com/view/ltffzl) | Martijn Steinrucken (BigWings) | CC BY-NC-SA 3.0 | Water drops on the periscope lens |
 | [ACES filmic fit](https://github.com/TheRealMJP/BakingLab/blob/master/BakingLab/ACES.hlsl) | Stephen Hill | MIT | Tone mapping |

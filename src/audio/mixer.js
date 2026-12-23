@@ -22,11 +22,12 @@ export class Mixer {
     clip.curve = c; clip.connect(this.out);
     const pre = G(0.5, clip);                                    // the curve covers -2..2
     const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -16; comp.knee.value = 14; comp.ratio.value = 4; comp.attack.value = 0.004; comp.release.value = 0.28; comp.connect(pre);
-    const shelf = ctx.createBiquadFilter(); shelf.type = 'lowshelf'; shelf.frequency.value = 85; shelf.gain.value = -4; shelf.connect(comp);
-    const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 30; hp.Q.value = 0.6; hp.connect(shelf);
+    const shelf = ctx.createBiquadFilter(); shelf.type = 'lowshelf'; shelf.frequency.value = 105; shelf.gain.value = -9.5; // the weight sits at 100-1000 Hz, where small speakers can play it
+    shelf.connect(comp);
+    const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 30; hp.Q.value = 0.6; const body = ctx.createBiquadFilter(); body.type = 'peaking'; body.frequency.value = 900; body.Q.value = 0.5; body.gain.value = 2.5; hp.connect(body); body.connect(shelf);
     this.trim = G(0.85, hp);                                     // compensates the compressor's built-in make-up gain
-    this.duckG = G(1, this.trim); this.shock = ctx.createBiquadFilter(); this.shock.type = 'lowpass'; this.shock.frequency.value = 20000; this.shock.Q.value = 0.3; this.shock.connect(this.duckG);
-    this.world = G(1, this.shock); this.musicDuck = G(1, this.trim); this.music = G(1, this.musicDuck);
+    this.duckG = G(1, this.trim); this.talkG = G(1, this.duckG); this.shock = ctx.createBiquadFilter(); this.shock.type = 'lowpass'; this.shock.frequency.value = 20000; this.shock.Q.value = 0.3; this.shock.connect(this.talkG);
+    this.world = G(1, this.shock); this.musicDuck = G(1, this.trim); this.musicVol = G(1, this.musicDuck); this.music = G(1, this.musicVol);
     this.outLP = ctx.createBiquadFilter(); this.outLP.type = 'lowpass'; this.outLP.frequency.value = 18000; this.outLP.Q.value = 0.5; this.outLP.connect(this.world);
     this.sfx = G(1, this.outLP); this.amb = G(1, this.world); this.hydro = G(1, this.world); this.ping = G(1, this.world); this.inside = G(1, this.world); this.ui = G(1, this.trim);
     this.open = G(0.5, this.amb); this.room = G(0.55, this.inside); // trims for the continuous layers only
@@ -41,6 +42,8 @@ export class Mixer {
   duck(amount = 0.5, hold = 0.4, release = 1.2, at = 0) {
     const t = this.now + at, p = this.musicDuck.gain; p.cancelScheduledValues(t); p.setTargetAtTime(1 - amount, t, 0.05); p.setTargetAtTime(1, t + hold, release / 3);
   }
+  /** The crew speaks: the world steps back for as long as the line lasts. */
+  talk(dur) { const t = this.now, p = this.talkG.gain; p.cancelScheduledValues(t); p.setTargetAtTime(0.5, t, 0.04); p.setTargetAtTime(1, t + dur, 0.22); }
   /** Stunned ears after a very near detonation: everything goes dull, then clears. */
   shocked(k, at = 0) {
     const t = this.now + at, f = this.shock.frequency; f.cancelScheduledValues(t); f.setTargetAtTime(20000 - 19300 * Math.min(1, k), t + 0.35, 0.12); f.setTargetAtTime(20000, t + 0.9 + 1.4 * k, 0.9);

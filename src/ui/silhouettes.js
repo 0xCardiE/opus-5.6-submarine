@@ -35,8 +35,16 @@ const INK = {
   tropic: { sky: ['#2f7f95', '#73b3ab', '#e6d9a8'], body: '#fbf0c8', sea: ['#2b8292', '#1c6377', '#12485c'], ship: '#17323b', sub: '#0a1c24', x: .26, y: .22, r: .1 },
   aurora: { sky: ['#071317', '#0d2426', '#1c4640'], body: null, sea: ['#12302f', '#0b2021', '#071516'], ship: '#030809', sub: '#010404', x: .5, y: .3, r: .1 },
   predawn: { sky: ['#2a3350', '#6b5a6c', '#d89a6e'], body: null, sea: ['#6a5661', '#3f3c50', '#232839'], ship: '#191a29', sub: '#0b0d17', x: .5, y: .5, r: .1 },
+  biscay: { sky: ['#4f7288', '#9db3b4', '#e4dcc0'], body: null, sea: ['#4d7280', '#2f5264', '#1a3646'], ship: '#1c2f39', sub: '#0a171e', x: .5, y: .3, r: .1 },
   sunset: { sky: ['#8a2f22', '#cf5a2b', '#f0a14a'], body: '#fde2a0', sea: ['#a83e25', '#6f2a22', '#3f1b1c'], ship: '#2a0f10', sub: '#140708', x: .42, y: .5, r: .24 },
 };
+/** Aircraft from below and ahead, wing span px wide; bank in radians. */
+export function planeProfile(g, type, x, y, px, color, bank = 0) {
+  const k = px / 200; g.save(); g.translate(x, y); g.rotate(bank); g.scale(k, k); g.fillStyle = color; const P = (pts) => { g.beginPath(); pts.forEach(([a, b], i) => (i ? g.lineTo(a, b) : g.moveTo(a, b))); g.closePath(); g.fill(); }, both = (pts) => { P(pts); P(pts.map(([a, b]) => [-a, b])); };
+  if (type === 'bomber') { P([[-4.5, -34], [0, -41], [4.5, -34], [5, 22], [2, 46], [-2, 46], [-5, 22]]); both([[0, -14], [96, -4], [100, 0], [96, 3], [0, 9]]); both([[0, 33], [31, 36], [32, 40], [0, 43]]); both([[29, 34], [31, 31], [32.5, 42], [30, 42]]); for (const e of [28, 55]) both([[e - 3.4, -20], [e, -25], [e + 3.4, -20], [e + 2.4, 2], [e - 2.4, 2]]); g.globalAlpha *= .5; for (const e of [28, 55, -28, -55]) g.fillRect(e - 11, -24, 22, 1.2); }
+  else { const two = type === 'fighter'; P([[-6, -36], [0, -45], [6, -36], [6, 24], [3, 54], [-3, 54], [-6, 24]]); both([[0, -14], [92, -2], [100, 4], [94, 9], [0, 16]]); both([[0, 40], [36, 44], [37, 50], [0, 54]]); if (two) both([[27, -36], [33, -42], [39, -36], [37, 14], [29, 14]]); g.globalAlpha *= .5; for (const e of two ? [33, -33] : [0]) g.fillRect(e - 19, two ? -42 : -45, 38, 1.6); }
+  g.restore();
+}
 export function poster(g, w, h, env, target, boat) {
   const c = INK[env] || INK.moonlit, hz = h * .62; let k = g.createLinearGradient(0, 0, 0, hz); c.sky.forEach((s, i) => k.addColorStop(i / 2, s)); g.fillStyle = c.sky[0]; g.fillRect(0, 0, w, h); g.fillStyle = k; g.fillRect(0, 0, w, hz);
   if (env === 'aurora') { for (let j = 0; j < 3; j++) for (let i = 0; i < w; i += 1.5) { const t = i / w, y = h * (.12 + j * .09) + Math.sin(t * 7 + j * 1.7) * h * .06 + Math.sin(t * 17 + j) * h * .02, l = h * (.2 + .1 * Math.sin(t * 11 + j * 2)); const q = g.createLinearGradient(0, y - l * .3, 0, y + l); q.addColorStop(0, 'rgba(120,230,170,0)'); q.addColorStop(.35, `rgba(130,235,175,${.26 - j * .05})`); q.addColorStop(1, 'rgba(90,200,170,0)'); g.fillStyle = q; g.fillRect(i, y - l * .3, 1.6, l * 1.3); } }
@@ -47,8 +55,19 @@ export function poster(g, w, h, env, target, boat) {
   if (env === 'predawn' || env === 'aurora') { const n = env === 'aurora' ? [.05, '#081618'] : [.17, '#4a4259']; for (let j = 0; j < 2; j++) { g.fillStyle = j ? (env === 'aurora' ? '#050f10' : '#33324a') : n[1]; g.beginPath(); g.moveTo(0, hz); for (let i = 0; i <= 30; i++) { const t = i / 30; g.lineTo(t * w, hz - h * n[0] * (1 - j * .4) * (.45 + .55 * Math.abs(Math.sin(t * 5.1 + 1 + j * 2.2)) + .12 * Math.sin(t * 19 + j))); } g.lineTo(w, hz); g.fill(); } }
   for (let i = 0; i < 3; i++) { g.fillStyle = c.sea[i]; const y = hz + (h - hz) * [0, .3, .62][i]; g.beginPath(); g.moveTo(0, y); for (let x = 0; x <= w; x += 3) g.lineTo(x, y + (i ? Math.sin(x / w * 19 + i * 2) * h * .008 : 0)); g.lineTo(w, h); g.lineTo(0, h); g.fill(); }
   if (c.body) { g.fillStyle = c.body; for (let i = 0; i < 9; i++) { const y = hz + h * .012 + i * h * .02, l = w * (c.r * 1.7 - i * .012) * (.4 + .6 * ((i * 37) % 10) / 10); g.globalAlpha = .55 - i * .045; g.fillRect(c.x * w - l / 2 + Math.sin(i * 3) * 4, y, l, Math.max(1, h * .006)); } g.globalAlpha = 1; }
+  if (!target) return airPoster(g, w, h, hz, c, boat);
   const px = w * Math.min(.8, .42 + dims(target).length / 650); profile(g, target, w * .5 - px * .5 + w * .06, hz + 1, px, c.ship, -1, 1.12);
   g.save(); g.beginPath(); g.rect(0, 0, w, h * .885); g.clip(); profile(g, boat, w * .06, h * .885, w * .62, c.sub, 1, 1.5); g.restore();
   g.strokeStyle = 'rgba(240,235,215,.5)'; g.lineWidth = 1; g.beginPath(); for (let x = w * .03; x < w * .72; x += 2) g.lineTo(x, h * .887 + Math.sin(x * .3) * .8); g.stroke();
   for (let i = 0; i < w * h / 26; i++) { g.fillStyle = Math.random() < .5 ? 'rgba(255,245,215,.05)' : 'rgba(0,0,0,.07)'; g.fillRect(Math.random() * w, Math.random() * h, 1, 1); } // print grain
+}
+function airPoster(g, w, h, hz, c, boat) { // a bomber over a surfaced boat that shoots back
+  g.fillStyle = 'rgba(247,242,222,.62)'; for (const [x, y, s] of [[.2, .2, 1.1], [.88, .44, .8], [.08, .47, .6]]) { g.beginPath(); g.ellipse(x * w, y * h, w * .15 * s, h * .026 * s, 0, 0, 7); g.ellipse(x * w + w * .04 * s, y * h - h * .026 * s, w * .07 * s, h * .034 * s, 0, 0, 7); g.fill(); }
+  const by = h * .8, bl = w * .74, bx = w * .1, gx = bx + bl * .37, gy = by - h * .062, tx = w * .6, ty = h * .27;
+  g.fillStyle = 'rgba(238,236,216,.85)'; g.beginPath(); g.moveTo(w * .8, by + h * .015); g.quadraticCurveTo(w * .79, by - h * .19, w * .815, by - h * .3); g.quadraticCurveTo(w * .85, by - h * .2, w * .865, by + h * .015); g.fill(); // near miss
+  g.lineCap = 'round'; for (let i = 0; i < 6; i++) { const t = .2 + i * .13, s = t + .055, X = (q) => gx + (tx - gx) * q, Y = (q) => gy + (ty - gy) * q + Math.sin(q * 3) * -h * .01; g.strokeStyle = i & 1 ? '#f6c65b' : '#fff0c0'; g.lineWidth = Math.max(1, h * .011); g.beginPath(); g.moveTo(X(t), Y(t)); g.lineTo(X(s), Y(s)); g.stroke(); }
+  planeProfile(g, 'bomber', tx, ty, w * .64, '#1b2b34', -.2); g.fillStyle = '#1b2b34'; for (const [x, y] of [[.655, .46], [.7, .56]]) { g.beginPath(); g.ellipse(x * w, y * h, w * .007, h * .024, .12, 0, 7); g.fill(); }
+  g.save(); g.beginPath(); g.rect(0, 0, w, by); g.clip(); profile(g, boat, bx, by, bl, c.sub, 1, 1.75); g.strokeStyle = c.sub; g.lineWidth = Math.max(1, h * .012); g.beginPath(); g.moveTo(gx - w * .012, by - h * .035); g.lineTo(gx + w * .02, gy - h * .02); g.stroke(); g.restore();
+  g.fillStyle = 'rgba(240,238,222,.8)'; g.beginPath(); g.moveTo(bx - w * .1, by + h * .02); g.quadraticCurveTo(w * .4, by - h * .012, bx + bl, by - h * .012); g.quadraticCurveTo(w * .5, by + h * .012, bx - w * .1, by + h * .02); g.fill(); g.beginPath(); g.ellipse(bx + bl * .97, by - h * .008, w * .035, h * .016, 0, 0, 7); g.fill();
+  for (let i = 0; i < w * h / 26; i++) { g.fillStyle = Math.random() < .5 ? 'rgba(255,245,215,.05)' : 'rgba(0,0,0,.07)'; g.fillRect(Math.random() * w, Math.random() * h, 1, 1); }
 }

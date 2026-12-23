@@ -10,12 +10,15 @@ import { createShipState, initAI, stepShips } from './ai.js';
 import { initDetection, updateDetection, fix } from './detection.js';
 import { initContacts, updateContacts, pickTarget } from './contacts.js';
 import { initObjectives, updateObjectives } from './objectives.js';
+import { initAir, stepAir, airCommands } from './air.js';
+import { initSurvivors, stepSurvivors } from './survivors.js';
+import { initRepairs, stepRepairs, setRepair } from './repairs.js';
 
 export function createSim(scenario, { terrain = null, waves = null, bus = null, seed = 1 } = {}) {
   const preset = ENV_PRESETS[scenario.env] || ENV_PRESETS.moonlit;
   bus = bus || { emit() {}, on() {} };
   const S = {
-    scenario, terrain, waves, bus, rng: makeRng(seed), nextId: 1000, deep: scenario.seaDepth || 3000, landless: !terrain || !!terrain.isOpenSea, light: lightLevel(scenario.env), hs: preset.sea ? preset.sea.hs : 1,
+    scenario, terrain, waves, bus, seed, rng: makeRng(seed), nextId: 1000, deep: scenario.seaDepth || 3000, landless: !terrain || !!terrain.isOpenSea, light: lightLevel(scenario.env), hs: preset.sea ? preset.sea.hs : 1,
     view: null, byId: new Map(), said: new Map(), sayT: [], delayed: [],
   };
   S.say = (key, text, kind = 'info', speaker, cool = 10) => {
@@ -30,14 +33,18 @@ export function createSim(scenario, { terrain = null, waves = null, bus = null, 
   };
   scenario.ships.forEach((d, i) => { const s = createShipState(S, d, i + 1); world.ships.push(s); S.byId.set(s.id, s); });
   initPlayer(S); initWeapons(S); initDetection(S); initAI(S); initObjectives(S); initContacts(S);
+  initRepairs(S); initSurvivors(S); initAir(S);
 
   function tick(dt) {
     world.t += dt;
     stepPlayer(S, dt); stepGun(S, dt); stepTorpedoes(S, dt); stepShells(S, dt); stepCharges(S, dt); stepShips(S, dt);
-    updateDetection(S, dt); updateContacts(S, dt); updateTDC(S, dt); updateObjectives(S, dt); cullWeapons(S);
+    stepSurvivors(S, dt); stepRepairs(S, dt); stepAir(S, dt);
+    updateDetection(S, dt); if (S.air.notice > world.detection) { world.detection = S.air.notice; world.detectedBy = 'lookout'; } updateContacts(S, dt); updateTDC(S, dt); updateObjectives(S, dt); cullWeapons(S);
   }
   const p = world.player, live = () => !p.destroyed;
+  const air = airCommands(S);
   const cmd = {
+    ...air, setRepair(key) { return setRepair(S, key); },
     setTelegraph(i) { if (!live()) return; i = clamp(Math.round(i), 0, TELEGRAPH.length - 1); if (i !== p.telegraph) { p.telegraph = i; bus.emit('telegraph', { index: i }); } },
     telegraph(d) { cmd.setTelegraph(p.telegraph + d); },
     setRudder(v) { if (!live()) return; v = clamp(v, -1, 1); if (v === 0 && !S.pl.manual) return; S.pl.manual = v !== 0; S.pl.rudderCmd = v; p.orderedHeading = null; }, // setRudder(0) every frame does not cancel steerTo
@@ -60,7 +67,7 @@ export function createSim(scenario, { terrain = null, waves = null, bus = null, 
     fireGun() { return fireGun(S); },
     manGun(on) {
       if (!live()) return false; if (on && !p.surfaced) { S.say('gun', 'Surface first', 'warn', 'Gun crew', 3); return false; }
-      if (on && !p.gun.manned) { S.wp.gunYaw = p.heading + p.gun.yaw; S.say('mangun', 'Gun crew to the deck gun', 'info', 'Officer', 5); } p.gun.manned = !!on; return true;
+      if (on) { air.manFlak(false); } if (on && !p.gun.manned) { S.wp.gunYaw = p.heading + p.gun.yaw; S.say('mangun', 'Gun crew to the deck gun', 'info', 'Officer', 5); } p.gun.manned = !!on; return true;
     },
     setView(v) { S.view = v ? Object.assign(S.view || { mode: 'bridge', bearing: 0, fov: 1 }, v) : null; },
   };

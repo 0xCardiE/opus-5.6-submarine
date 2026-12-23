@@ -9,8 +9,8 @@ float vn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h2
 float fb(vec2 p){ float a=.5,s=0.; for(int i=0;i<4;i++){ s+=a*vn(p); p=mat2(1.6,1.2,-1.2,1.6)*p*1.01; a*=.5; } return s; }`;
 const ST = 16;
 export class Decals {
-  constructor(ctx, max = 48) {
-    this.max = max; this.n = 0; const N = 14, pos = [], idx = [];
+  constructor(ctx, max = 96) {
+    this.max = max; this.n = 0; const N = 24, pos = [], idx = [];
     for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) pos.push(i / N * 2 - 1, 0, j / N * 2 - 1);
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const a = j * (N + 1) + i; idx.push(a, a + N + 1, a + 1, a + 1, a + N + 1, a + N + 2); }
     const g = this.geo = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
@@ -19,17 +19,19 @@ export class Decals {
       vertexShader: WAVES_GLSL + /* glsl */`
         attribute vec4 i0,i1,i2,i3; varying vec2 vP,vM; varying vec3 vW,vN; flat varying vec4 vC,vK;
         void main(){ float c=cos(i1.x),s=sin(i1.x); vec2 q=position.xz*i0.zw; vec2 w=i0.xy+vec2(q.x*c-q.y*s,q.x*s+q.y*c);
-          vec3 d,n; float j; float dist=length(vec3(w.x,0.,w.y)-cameraPosition); skWaves(w,max(max(i0.z,i0.w)*.14,dist*.004),d,n,j); vP=position.xz; vM=q; vN=n; vC=i2; vK=vec4(i1.yzw,i3.x);
+          vec3 d,n; float j; float dist=length(vec3(w.x,0.,w.y)-cameraPosition); skWaves(w,max(max(i0.z,i0.w)*.085,dist*.004),d,n,j); vP=position.xz; vM=q; vN=n; vC=i2; vK=vec4(i1.yzw,i3.x);
           vW=vec3(w.x+d.x,d.y+.06,w.y+d.z); vec4 mv=viewMatrix*vec4(vW,1.); gl_Position=projectionMatrix*mv;
-          float b=min(.5,(.5+uWaveHs*.35+dist*.004)/max(-mv.z,1.)); vec4 c2=projectionMatrix*vec4(mv.xyz*(1.-b),1.); if(c2.w>.4) gl_Position.z=c2.z/c2.w*gl_Position.w; }`,
+          float b=min(.5,(.6+uWaveHs*.55+max(i0.z,i0.w)*.012+dist*.005)/max(-mv.z,1.)); vec4 c2=projectionMatrix*vec4(mv.xyz*(1.-b),1.); if(c2.w>.4) gl_Position.z=c2.z/c2.w*gl_Position.w; }`,
       fragmentShader: FOG_GLSL + NOISE + /* glsl */`
         uniform float uTime; varying vec2 vP,vM; varying vec3 vW,vN; flat varying vec4 vC,vK;
         void main(){ if(uCamUnder>.5) discard; float r=length(vP),kind=vK.x,age=vK.y,seed=vK.z; vec3 n=normalize(vN); vec3 add=vec3(0.),c=vec3(0.); float a=0.;
           vec3 E=uKeyColor*max(dot(n,uKeyDir),0.)*.9+skSky(vec3(0.,1.,0.))*.8+skSky(vec3(0.,.1,-1.))*.3;
-          if(kind<.5){ float f=fb(vM*.16+seed)+.5*fb(vM*.55-seed+age*.15); float lace=smoothstep(.45,.75,1.-abs(fb(vM*.32+seed*2.+age*.05)*2.-1.)); a=smoothstep(.25+age*.06,.85,f*(1.15-r*r)+.2*(1.-r))*mix(1.,lace,clamp(age*.12,0.,.8))*smoothstep(1.,.75,r); c=E*vC.rgb*.75; }
+          if(kind<.5){ float f=fb(vM*.16+seed)+.5*fb(vM*.55-seed+age*.15); float lace=smoothstep(.45,.75,1.-abs(fb(vM*.32+seed*2.+age*.05)*2.-1.)); a=smoothstep(.25+age*.06,.85,f*(1.15-r*r)+.2*(1.-r))*mix(1.,lace,clamp(age*.12,0.,.8))*smoothstep(1.,.55,r); a*=mix(.16,.9,smoothstep(.44,.72,fb(vM*.9+seed*3.)+.25*fb(vM*2.7-age*.1))); c=E*vC.rgb*.52*(.72+.5*fb(vM*1.3+seed)); }
           else if(kind<1.5){ float w=vK.w; float d=(r-(1.-w))/w; float s=exp(-d*d*4.)*smoothstep(1.,.96,r); a=s*(.45+.8*fb(vM*.12+seed)); c=E*vC.rgb*.8; }
           else if(kind<2.5){ float g=smoothstep(1.,.2,r); vec3 v=normalize(cameraPosition-vW); float sp=pow(fb(vM*.7+uTime*.7),2.)*2.2; float fr=.04+.5*pow(1.-max(dot(v,n),0.),4.); add=vC.rgb*g*(.10+sp*(.25+fr)); }
-          else if(kind<3.5){ float f=fb(vM*.03+seed); a=smoothstep(.35,.6,f*(1.3-r))*smoothstep(1.,.6,r)*.75; vec3 film=.5+.5*cos(6.28*(f*3.+vec3(0.,.33,.67))); c=skSky(reflect(-normalize(cameraPosition-vW),vec3(0.,1.,0.)))*.55*mix(vec3(1.),film,.12); }
+          else if(kind<3.5){ float an=atan(vP.y,vP.x),f=fb(vM*.045+seed),e=r+(fb(vec2(cos(an),sin(an))*1.7+seed)-.45)*.55+(f-.45)*.35; a=smoothstep(.92,.66,e); float thin=smoothstep(.45,.9,e); // ragged edge, thick black middle, thin film outside
+            vec3 V=normalize(cameraPosition-vW),nn=normalize(mix(n,vec3(0.,1.,0.),.72)),Rf=reflect(-V,nn); Rf.y=abs(Rf.y); float fr=.04+.30*pow(1.-max(dot(V,nn),0.),4.); vec3 film=.5+.5*cos(6.28*(f*2.4+e*2.2+vec3(0.,.33,.67)));
+            float sp=pow(max(dot(Rf,uKeyDir),0.),240.)*3.; c=skSky(Rf)*fr*mix(vec3(1.),.55+.9*film,thin*.5)+uKeyColor*sp*fr+vec3(.0035,.003,.0026)*(uKeyColor*max(uKeyDir.y,0.)+skSky(vec3(0.,1.,0.))); a*=mix(.96,.5,thin); }
           else if(kind<4.5){ float body=smoothstep(.5,.35,abs(vP.x))*smoothstep(-1.,-.85,vP.y)*step(vP.y,-.15); float bub=step(.80,h21(floor(vM*vec2(9.,6.)+vec2(0.,uTime*30.))))*smoothstep(-.3,.0,vP.y)*smoothstep(1.,.2,vP.y)*smoothstep(.9,.2,abs(vP.x)); a=max(body*.5,bub*.7); c=mix(uWaterDeep*.3,E*.8,bub/(bub+body+.01)); }
           else { float g=pow(max(0.,1.-r),2.); add=vC.rgb*g*(.25+1.5*pow(fb(vM*.25+uTime*vec2(.3,.5)),2.)); }
           if(kind>.5&&kind<1.5) a*=smoothstep(15.,70.,distance(vW,cameraPosition)); a*=vC.a; add*=vC.a; vec3 S=skFog(vec3(0.),vW), T=max(skFog(vec3(1.),vW)-S,0.); gl_FragColor=vec4((c*a+add)*T+S*a,a); }` });

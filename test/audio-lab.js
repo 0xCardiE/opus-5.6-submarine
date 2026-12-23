@@ -8,6 +8,8 @@ export const ship = (id, type, x, z, kn) => ({ id, type, x, z, heading: 1, speed
 const deep = { depth: 45, surfaced: false, diesel: false, speed: 2, telegraph: 4 };
 /** scenes: { dur, mode, world, ev: [[t, type, data]], tick(world, t) } */
 export const SCENES = {
+  sinking_near: { dur: 24, mode: 'bridge', world: () => makeWorld({ speed: 1 }, { ships: [{ ...ship(1, 'tanker', 400, -300, 0), fire: 0.8, state: 'sinking', sink: { progress: 0 } }] }), tick: (w, t) => { w.ships[0].sink.progress = t / 24; } },
+  planes: { dur: 16, mode: 'flak', world: () => makeWorld({ speed: 5 }, { scenario: { env: 'tropic', boat: 'type7' }, aircraft: [{ id: 1, type: 'bomber', x: -900, y: 60, z: 40, heading: Math.PI / 2, state: 'attack' }] }), tick: (w, t) => { w.aircraft[0].x = -900 + t * 110; } },
   menu: { dur: 40, mode: 'menu', world: () => undefined },
   bridge_cruise: { dur: 14, mode: 'bridge' }, bridge_stop_calm: { dur: 12, mode: 'bridge', world: () => makeWorld({ speed: 0, telegraph: 2 }, { scenario: { env: 'aurora', boat: 'type7' } }) }, bridge_flank: { dur: 12, mode: 'bridge', world: () => makeWorld({ speed: 9, telegraph: 7 }), tick: (w, t) => { w.player.pitch = 0.05 * Math.sin(t); } },
   control_45m: { dur: 16, mode: 'control', world: () => makeWorld(deep) }, control_silent: { dur: 16, mode: 'control', world: () => makeWorld({ ...deep, silent: true, speed: 1 }) }, control_170m: { dur: 24, mode: 'control', world: () => makeWorld({ ...deep, depth: 175 }) }, flooding: { dur: 12, mode: 'control', world: () => makeWorld({ ...deep, flooding: 0.6, hull: 0.4 }) },
@@ -23,6 +25,7 @@ export const SCENES = {
 const E = (type, data, dur, mode = 'control', w) => ({ dur, mode, solo: 'fx', world: w || (() => makeWorld(mode === 'control' || mode === 'periscope' ? deep : {})), ev: [[0.1, type, data]] });
 const pos = (d, y = 0) => ({ x: d * 0.6, y, z: -d * 0.8 });
 export const EVENTS = {
+  bomb_40: E('bombExplode', { pos: pos(40), distance: 40 }, 8, 'bridge'), flak_own: { dur: 3, mode: 'flak', solo: 'fx', ev: Array.from({ length: 14 }, (_, i) => [0.1 + i * 0.133, 'flakFired', { owner: 'player', pos: pos(3) }]) }, flakReload: E('flakReload', {}, 3, 'flak'), aircraftCrash: E('aircraftCrash', { pos: pos(300) }, 8, 'bridge'), shipCollapse: E('shipCollapse', { pos: pos(500), part: 'funnel' }, 7, 'gun'), survivors: { ...E('survivorsSeen', {}, 3, 'bridge'), voice: ['survivors-in-the-water'] }, systemDamaged: E('systemDamaged', { key: 'engines' }, 5), voice_spotted: { ...E('message', { text: 'They have seen us!', kind: 'bad' }, 3), voice: ['we-have-been-spotted'] },
   torpedoFired_scope: E('torpedoFired', { torpedo: {}, tube: 1 }, 5, 'periscope'), torpedoFired_bridge: E('torpedoFired', { torpedo: {}, tube: 1 }, 5, 'bridge'), tubeLoaded: E('tubeLoaded', { tube: 1 }, 3),
   torpedoHit_scope900: E('torpedoHit', { pos: pos(900), ship: {} }, 18, 'periscope'), torpedoHit_bridge900: E('torpedoHit', { pos: pos(900), ship: {} }, 14, 'bridge'), torpedoDud: E('torpedoDud', { pos: pos(700) }, 5, 'periscope'), torpedoExpired: E('torpedoExpired', { pos: pos(400) }, 6),
   depthChargeThrown: E('depthChargeThrown', { pos: pos(300) }, 5, 'bridge'), depthChargeSplash: E('depthChargeSplash', { pos: pos(80) }, 3), dc_20m: E('depthChargeExplode', { pos: pos(20, -45), distance: 20 }, 8), dc_100m: E('depthChargeExplode', { pos: pos(100, -45), distance: 100 }, 8), dc_300m: E('depthChargeExplode', { pos: pos(300, -45), distance: 300 }, 8), dc_1200m: E('depthChargeExplode', { pos: pos(1200, -45), distance: 1200 }, 8), dc_bridge300: E('depthChargeExplode', { pos: pos(300, -30), distance: 300 }, 8, 'bridge'),
@@ -37,10 +40,10 @@ export const EVENTS = {
 /** Render a scene offline (faster than real time). solo: 'music' | 'hydro' | 'fx' (event sounds only) */
 export async function renderScene(sc, sr = 44100) {
   const ctx = new OfflineAudioContext(2, Math.ceil(sc.dur * sr), sr), bus = new Bus(), A = createAudio({ bus, context: ctx }), w = sc.world ? sc.world() : makeWorld(), view = { mode: sc.mode, bearing: 0, timeScale: 1 }, step = Math.round(0.05 * sr / 128) * 128 / sr, ev = [...(sc.ev || [])], m = A.mixer; let maxV = 0;
-  A.setVolume(1);
+  await Promise.all(['dive','rise','breach','launch'].map((c) => A.speech.load('boat/' + c))); A.setVolume(1);
   if (sc.solo) for (const b of ['amb', 'inside', 'hydro', 'music']) if (sc.solo === 'fx' ? 0 : b !== sc.solo) m[b].gain.value = 0;
   if (sc.solo) m.room.gain.value = 0;
-  if (sc.solo === 'fx') { A.ambience.update = () => {}; m.outLP.frequency.value = sc.mode === 'bridge' || sc.mode === 'gun' ? 17000 : 620; A.music.tick = () => {}; }
+  if (sc.solo === 'fx') { A.ambience.update = () => {}; m.outLP.frequency.value = sc.mode === 'bridge' || sc.mode === 'gun' ? 17000 : 1250; A.music.tick = () => {}; A.field.update = () => {}; if (!sc.voice) A.setVoices(false); else await Promise.all(sc.voice.map((v) => A.speech.load('voice/' + v))); }
   A.update(step, w, view);
   for (let t = step; t < sc.dur - 0.01; t += step) ctx.suspend(t).then(() => { while (ev.length && ev[0][0] <= t) { const [, k, d] = ev.shift(); bus.emit(k, d); } sc.tick?.(w, t, step); if (w) w.t = t; A.update(step, w, view); maxV = Math.max(maxV, m.voices.size); ctx.resume(); });
   const b = await ctx.startRendering(); b.maxVoices = maxV; b.leftover = m.voices.size; return b;

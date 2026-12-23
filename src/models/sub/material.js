@@ -131,7 +131,7 @@ void skSurface(float face){
   float poro=clamp((rough-.35)/.4,0.,1.)*por, fac=mix(1.,.28,(1.-metal)*poro); col*=mix(1.,fac,wet); float g0=1.-rough; g0=mix(1.,g0,mix(1.,fac,.62*wet)); g0=mix(g0,max(g0,.72),wet*.8); rough=1.-g0;
   rough=mix(rough,.06,pud); col*=1.-.35*pud; metal*=1.-.8*pud; H*=1.-.5*pud;
   // running water after surfacing or under wash
-  float fl=max(uDrain*smoothstep(uWetLine+.3,uWetLine-.3,hB),wash); if(fl>.02){
+  float fl=max(uDrain*smoothstep(uWetLine+.3,uWetLine-.3,hB),wash)*(1.-uCamUnder); if(fl>.02){
     float a=texture2D(uNa,vec2(hor*1.3,p.y*.16+uTime*.55)).a, b=texture2D(uNa,vec2(hor*.7+.3,p.y*.1+uTime*.37)).a; float s=smoothstep(.62,.8,a*.6+b*.5)*vert*fl;
     vec2 q=vBP.xz; float dir=sign(q.x+.001); float f1=texture2D(uNa,vec2(q.x*.35-dir*uTime*.22,q.y*.2)).r, f2=texture2D(uNa,vec2(q.x*1.3-dir*uTime*.6,q.y*1.1+f1*.3)).r, f3=texture2D(uNa,vec2(q.x*4.1-dir*uTime*1.5,q.y*3.3+f2*.4)).r; float lace=1.-abs(f2*.6+f3*.4-.5)*7.; float fo=clamp(lace,0.,1.)*smoothstep(.4,.75,f1+.15*f3)*up*fl*(1.-slot*.6);
     col=mix(col,vec3(.42,.46,.47),max(s*.3,fo*.5)); rough=mix(rough,.12,max(s,up*fl*.8)); H+=s*.002+f2*.004*up*fl; }
@@ -169,8 +169,10 @@ export function createHullMaterial(env, u) {
         #else
           vec3 wr=inverseTransformDirection(reflect(-geometryViewDir,geometryNormal),viewMatrix); radiance+=skRefl(wr,material.roughness)*so*(1.-uCamUnder);
         #endif
-          irradiance*=kAo; reflectedLight.directDiffuse*=mix(1.,kAo,.25); }`);
-      R('#include <emissivemap_fragment>', 'totalEmissiveRadiance+=kEmit;');
+          irradiance*=kAo; reflectedLight.directDiffuse*=mix(1.,kAo,.25); if(uCamUnder>.5&&uUnderFog.w>0.){ float k=.3*exp(min(vSkW.y,0.)*.045); reflectedLight.directDiffuse*=k; reflectedLight.directSpecular*=k*.7; } }`);
+      // outside camera under water: soft light from above, and the net of light that the waves throw on the hull
+      R('#include <emissivemap_fragment>', `totalEmissiveRadiance+=kEmit; if(uCamUnder>.5&&uUnderFog.w>0.){ vec3 wn=(vec4(normal,0.)*viewMatrix).xyz; float up=wn.y*.5+.5, dy=min(vSkW.y,0.); vec2 q=(vSkW.xz-vSkW.y*vec2(.35,.2))*.42; float c=0., a=1.; for(int i=0;i<3;i++){ q+=vec2(sin(q.y*1.7+uTime*(.55+.13*float(i))),cos(q.x*1.5-uTime*.47))*.62; c+=a*(1.-abs(sin(q.x+q.y*.6))); a*=.62; q=mat2(.8,.6,-.6,.8)*q*1.55; } c=pow(c/2.,5.)*3.2;
+        totalEmissiveRadiance+=(kAlb+.012)*(uWaterScatter*vec3(9.,9.,8.5)+uKeyColor*.05)*kAo*(.16+.84*up*up)*(.8+c*2.4*smoothstep(.35,.9,up)*exp(dy*.05)); }`);
     },
   });
 }

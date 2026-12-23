@@ -132,9 +132,16 @@ void main(){
 }`;
 // Murk behind everything while the lens is under water, plus god rays (additive) in front.
 export const UNDER_VS = `varying vec3 vD; void main(){ vec4 q=inverse(projectionMatrix)*vec4(position.xy,1.,1.); vD=(inverse(viewMatrix)*vec4(q.xyz/q.w,0.)).xyz; gl_Position=vec4(position.xy,Z_,1.); }`;
-export const MURK_FS = `${FOG_GLSL} varying vec3 vD; void main(){ vec3 d=normalize(vD); gl_FragColor=vec4(mix(uWaterDeep,uWaterScatter,clamp(.45+d.y*.7,0.,1.)),1.); }`;
+export const MURK_FS = `${FOG_GLSL} varying vec3 vD; void main(){ gl_FragColor=vec4(skMurk(normalize(vD)),1.); }`;
+// Two looks: the old quick rays when the lens is washed over, and for the outside camera (uUnderFog.w > 0) shafts that stand still in the world, marched along the view ray.
 export const RAYS_FS = `${FOG_GLSL} uniform float uTime; uniform sampler2D tFoam; varying vec3 vD;
-void main(){ vec3 d=normalize(vD), L=normalize(vec3(uKeyDir.x*.75,max(uKeyDir.y,.35),uKeyDir.z*.75)); vec3 a=normalize(cross(L,vec3(.31,.0,.95))), b=cross(L,a);
+float beam(vec2 p){ float a=texture2D(tFoam,p*.0127+vec2(uTime*.0011,-uTime*.0007)).b, b=texture2D(tFoam,p.yx*vec2(.0331,-.0331)+vec2(-uTime*.0019,uTime*.0012)).b; return smoothstep(.42,.86,a*.62+b*.44); }
+void main(){ vec3 d=normalize(vD), L=normalize(vec3(uKeyDir.x*.75,max(uKeyDir.y,.35),uKeyDir.z*.75));
+  if(uUnderFog.w>0.){ L=normalize(vec3(uKeyDir.x*.5,max(uKeyDir.y,.75),uKeyDir.z*.5)); vec2 k=L.xz/L.y; float j=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))), s=0., t=2.;
+    for(int i=0;i<14;i++){ float dt=1.6+t*.17, q=t+dt*j; vec3 P=cameraPosition+d*q; if(P.y<0.) s+=beam(P.xz-k*P.y)*exp(P.y*.030-q*.021)*dt; t+=dt; }
+    float ph=.35+.65*pow(max(dot(d,L),0.),3.)+.25*pow(max(dot(d,-L),0.),2.);
+    vec3 c=(uWaterScatter*1.35+uKeyColor*vec3(.0022,.0062,.0066)); gl_FragColor=vec4(c*s*.085*ph,1.); return; }
+  vec3 a=normalize(cross(L,vec3(.31,.0,.95))), b=cross(L,a);
   float c=dot(d,L); vec2 q=normalize(vec2(dot(d,a),dot(d,b))+1e-4); float s=texture2D(tFoam,q*.22+vec2(uTime*.006,0.)).b*.6+texture2D(tFoam,q*.5-vec2(0.,uTime*.011)).a*.4;
   float r=smoothstep(.45,.75,s)*smoothstep(-.3,.9,c)*smoothstep(1.,.93,abs(c)*.98)*smoothstep(-.5,.5,d.y);
   vec3 k=(uWaterScatter*1.6+uKeyColor*vec3(.004,.010,.011)); gl_FragColor=vec4(k*(r*.9+.7*pow(max(c,0.),10.)),1.); }`;

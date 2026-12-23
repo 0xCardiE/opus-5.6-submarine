@@ -6,8 +6,14 @@ import { WAVES_GLSL } from '../core/waves.js';
 
 const SHARED_VERT = /* glsl */`
 uniform vec4 uTur[9];   // pivot x, z, sin, cos of the training angle (index 0 = identity)
-vec3 skTurP(vec3 p, float i){ vec4 t=uTur[int(i+.5)]; if(i<.5) return p; vec2 d=p.xz-t.xy; return vec3(t.x+d.x*t.w-d.y*t.z, p.y, t.y+d.x*t.z+d.y*t.w); }
-vec3 skTurN(vec3 n, float i){ vec4 t=uTur[int(i+.5)]; if(i<.5) return n; return vec3(n.x*t.w-n.z*t.z, n.y, n.x*t.z+n.z*t.w); }
+uniform vec4 uPrtA[12], uPrtB[12]; // parts that come down: foot xyz, angle / axis x, axis z, height scale, drop. The index is mount + 16 * part
+vec3 skRot(vec3 d, vec3 a, float an){ float c=cos(an), s=sin(an); return d*c+cross(a,d)*s+a*dot(a,d)*(1.-c); }
+vec3 skTurP(vec3 p, float i){ int q=int((i+.5)/16.), m=int(i+.5)-16*q;
+  if(m>0){ vec4 t=uTur[m]; vec2 d=p.xz-t.xy; p=vec3(t.x+d.x*t.w-d.y*t.z, p.y, t.y+d.x*t.z+d.y*t.w); }
+  if(q>0){ vec4 A=uPrtA[q], B=uPrtB[q]; if(A.w!=0.||B.z<.999){ vec3 d=p-A.xyz; float cr=1.-B.z; if(B.x!=0.) d.xz+=cr*vec2(sin(d.y*1.9+d.z*1.3),sin(d.x*1.7+d.y*2.3))*.55; d.y*=B.z*(1.+cr*.5*sin(d.x*.9+d.z*.7)); p=A.xyz+skRot(d,vec3(B.x,0.,B.y),A.w); p.y-=B.w; } }
+  return p; }
+vec3 skTurN(vec3 n, float i){ int q=int((i+.5)/16.), m=int(i+.5)-16*q; if(m>0){ vec4 t=uTur[m]; n=vec3(n.x*t.w-n.z*t.z, n.y, n.x*t.z+n.z*t.w); } if(q>0&&uPrtA[q].w!=0.) n=skRot(n,vec3(uPrtB[q].x,0.,uPrtB[q].y),uPrtA[q].w); return n; }
+float skBurnt(float i){ int q=int((i+.5)/16.); return q>0?clamp(abs(uPrtA[q].w)*.45+(1.-uPrtB[q].z)*1.1,0.,1.):0.; }
 `;
 const CUT_GLSL = /* glsl */`
 uniform vec3 uCut;      // x: 0 whole, +1 keep the bow half, -1 keep the stern half; y: break position z; z: seed
@@ -20,6 +26,7 @@ uniform vec4 uCamo;      // style, seed, ship length, deck height
 uniform vec3 uCamoA, uCamoB, uBoot;
 uniform vec4 uWear;      // rust, salt, lights, embers(fire)
 uniform vec4 uDmg[8];    // x, y, z, radius
+uniform vec4 uBurn[5];   // x, y, z of a seat of fire, soot 0..1
 uniform float uNumDmg, uLens, uFlagN, uShipT;
 uniform vec4 uHawse;     // y, z, |x|, strength
 uniform vec3 uShipFlC, uShipFlP;
@@ -147,6 +154,9 @@ Surf shipSurf(vec3 o,vec3 n,bool front){
       float rim=smoothstep(.22,.0,k)*(.4+.6*vn(vec2(a*20.,r*6.))); s.col=mix(s.col,vec3(.20,.17,.15),rim*.7); s.metal=max(s.metal,rim*.5); s.dn+=normalize(e+1e-4)*(smoothstep(.9,.0,k)*.7); 
       ember=max(ember,exp(-k*2.6)); }
     s.emi+=embers(q,ember*1.4); }
+  for(int i=0;i<5;i++){ vec4 F=uBurn[i]; if(F.w<.01) continue; vec3 e=o-F.xyz; float up=max(0.,e.y); float r=length(vec2(e.z/(1.+up*.05),min(0.,e.y)*1.6))+abs(e.x)*.35; float so=F.w*smoothstep(11.,1.5,r+(mic-.5)*9.+(mac-.5)*8.)*smoothstep(26.,4.,up); // soot and blistered paint round a fire
+    s.col=mix(s.col,vec3(.012,.0105,.0095),so*.93); s.rough=mix(s.rough,.95,so); if(uWear.w>.01) s.emi+=embers(q,so*so*.55); }
+  s.col*=mix(1.,.34+.3*mic,vCol.a);
   if(uCut.x!=0.){ float dc=abs(o.z-uCut.y+skTear(o.xy)); float sc=smoothstep(9.,.5,dc+4.*mic); s.col=mix(s.col,vec3(.012,.010,.009),sc*.92); s.col=mix(s.col,vec3(.2,.16,.13),smoothstep(.25,.0,dc)*.6); s.emi+=embers(q,exp(-dc*.7)*1.3); }
   if(id<9.5){ // wet band that follows the sea, thin foam where the water touches the plates
     float ab=vSea>-900.?vSkW.y-vSea:99.; float wet=smoothstep(1.5+1.6*mic,.15,ab+(mac-.5)*1.2);
@@ -160,16 +170,18 @@ const V4 = (n) => Array.from({ length: n }, () => new THREE.Vector4());
 /** per-ship uniform block */
 export function shipUniforms() {
   return { uTur: { value: V4(9).map((v) => v.set(0, 0, 0, 1)) }, uCut: { value: new THREE.Vector3(0, 0, 1) }, uCamo: { value: new THREE.Vector4(0, 1, 100, 6) }, uCamoA: { value: new THREE.Vector3(0.3, 0.3, 0.3) }, uCamoB: { value: new THREE.Vector3(0.1, 0.1, 0.1) },
-    uBoot: { value: new THREE.Vector3(0.012, 0.012, 0.013) }, uWear: { value: new THREE.Vector4(0.4, 0.5, 0, 0) }, uDmg: { value: V4(8) }, uNumDmg: { value: 0 }, uLens: { value: 0 }, uFlagN: { value: 0 }, uHawse: { value: new THREE.Vector4(4, -40, 3, 0.6) } };
+    uBoot: { value: new THREE.Vector3(0.012, 0.012, 0.013) }, uWear: { value: new THREE.Vector4(0.4, 0.5, 0, 0) }, uDmg: { value: V4(8) }, uBurn: { value: V4(5) }, uPrtA: { value: V4(12) }, uPrtB: { value: V4(12).map((v) => v.set(0, 1, 1, 0)) }, uNumDmg: { value: 0 }, uLens: { value: 0 }, uFlagN: { value: 0 }, uHawse: { value: new THREE.Vector4(4, -40, 3, 0.6) } };
 }
-const VERT_HEAD = SHARED_VERT + WAVES_GLSL + 'attribute vec4 aCol, aMat; varying vec3 vO, vON; varying vec4 vMat, vCol; varying float vSea;\n';
+const VERT_HEAD = SHARED_VERT + WAVES_GLSL + 'uniform vec4 uDmg[8]; uniform float uNumDmg; attribute vec4 aCol, aMat; varying vec3 vO, vON; varying vec4 vMat, vCol; varying float vSea;\n';
 /** half: 1 or -1 gives the material its own uCut so that both halves of a broken ship can be drawn */
 export function makeShipMaterial(env, waves, U, over = {}) {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6, metalness: 0, side: THREE.DoubleSide, shadowSide: THREE.DoubleSide, envMapIntensity: 1 });
   applyEnv(m, env, { key: 'ship1', uniforms: { ...waves.uniforms, uShipT: env.uniforms.uTime, uShipFlC: env.uniforms.uFlareColor, uShipFlP: env.uniforms.uFlarePos, ...U, ...over }, vertexHead: VERT_HEAD, fragmentHead: FRAG_HEAD, onShader(sh) {
     sh.vertexShader = sh.vertexShader.replace('#include <beginnormal_vertex>', 'vec3 objectNormal=skTurN(normal,aCol.w); vON=objectNormal;')
-      .replace('#include <begin_vertex>', /* glsl */`vO=position; vec3 transformed=skTurP(position,aCol.w); if(aMat.x>10.5&&aMat.x<11.5){ float w=aMat.y; transformed.x+=sin(w*7.-uWaveTime*6.)*.22*w; transformed.y-=w*w*.35; }
-        vCol=vec4(aCol.rgb*aCol.rgb/65025.,1.); vMat=aMat; vSea=-999.;
+      .replace('#include <begin_vertex>', /* glsl */`vO=position; vec3 transformed=skTurP(position,aCol.w);
+        if(uNumDmg>.5&&(aMat.x<.5||aMat.x==3.)) for(int i=0;i<8;i++){ if(float(i)>=uNumDmg) break; vec4 D=uDmg[i]; vec3 e=position-D.xyz; float k=dot(e,e)/(D.w*D.w); if(k>7.) continue; float f=exp(-k*.55)*D.w; // plates pressed in and creased round a hole
+          float cr=sin(position.z*2.3+position.y*1.7+D.z); if(aMat.x<.5) transformed.x-=sign(D.x)*f*(.30+.20*cr); else transformed.y+=f*.22*cr; } if(aMat.x>10.5&&aMat.x<11.5){ float w=aMat.y; transformed.x+=sin(w*7.-uWaveTime*6.)*.22*w; transformed.y-=w*w*.35; }
+        vCol=vec4(aCol.rgb*aCol.rgb/65025.,skBurnt(aCol.w)); vMat=aMat; vSea=-999.;
         { vec3 wq=(modelMatrix*vec4(transformed,1.)).xyz; if(abs(wq.y)<9.&&aMat.x<9.5){ vec3 d,nn; float j; skWaves(wq.xz,5.,d,nn,j); skWaves(wq.xz-d.xz,5.,d,nn,j); vSea=d.y; } }`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n skCut(vO); Surf SF=shipSurf(vO,normalize(vON),gl_FrontFacing);')
@@ -179,18 +191,24 @@ export function makeShipMaterial(env, waves, U, over = {}) {
         #if NUM_POINT_LIGHTS == 0   // star shells normally arrive as a real point light from atmosphere.js
         if(uShipFlC.r+uShipFlC.g>1e-4){ vec3 fl=uShipFlP-vSkW; float fd=length(fl); vec3 fv=normalize((viewMatrix*vec4(fl/fd,0.)).xyz); reflectedLight.directDiffuse+=diffuseColor.rgb*uShipFlC*max(dot(normal,fv),0.)*(.318/(1.+fd*fd/30000.)); }
         #endif`)
+      .replace('#include <opaque_fragment>', /* glsl */`
+        if(uCamUnder>.5&&vSkW.y<1.){ float dp=max(0.,-vSkW.y); vec2 cq=vSkW.xz*.33+vSkW.y*vec2(.16,.11); float ct=uShipT*.9; // light that reaches a hull under water: absorbed with depth, moving net of caustics on what faces up
+          float c1=sin(cq.x*1.9+ct+sin(cq.y*1.3-ct*.7)*1.6)+sin(cq.y*2.3-ct*.8+sin(cq.x*1.7+ct*.5)*1.7); float ca=pow(max(0.,1.-abs(c1)*.62),3.)*smoothstep(26.,2.,dp)*smoothstep(-.35,.7,vON.y);
+          if(uUnderFog.w<=0.) outgoingLight*=exp(-dp*vec3(.05,.014,.012)); outgoingLight+=diffuseColor.rgb*uKeyColor*vec3(.55,.95,1.)*ca*.55; outgoingLight+=diffuseColor.rgb*(uWaterScatter*vec3(4.5,1.6,1.4)+uKeyColor*.015)*(.6-.4*vON.y)*smoothstep(90.,0.,dp); }
+        #include <opaque_fragment>`)
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n reflectedLight.indirectDiffuse*=SF.ao; reflectedLight.indirectSpecular*=SF.ao;');
   } });
   return m;
 }
-export function makeShipDepth(U) {
+export function makeShipDepth(U, over = {}) {
   const d = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide });
-  d.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, { uTur: U.uTur }); sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aCol;' + SHARED_VERT).replace('#include <begin_vertex>', 'vec3 transformed=skTurP(position,aCol.w);'); };
+  d.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, { uTur: U.uTur, uPrtA: U.uPrtA, uPrtB: U.uPrtB, uCut: U.uCut, ...over }); sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aCol; varying vec3 vO;' + SHARED_VERT).replace('#include <begin_vertex>', 'vO=position; vec3 transformed=skTurP(position,aCol.w);');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vO;' + CUT_GLSL).replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n skCut(vO);'); };
   d.customProgramCacheKey = () => 'skShipDepth'; return d;
 }
 /** rigging, rails, thin poles: screen-space ribbons, at least one pixel wide with matching transparency */
 export function makeLineMaterial(env, U, over = {}, res) {
-  return new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { ...env.uniforms, uTur: U.uTur, uCut: U.uCut, uRes: res, ...over },
+  return new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { ...env.uniforms, uTur: U.uTur, uPrtA: U.uPrtA, uPrtB: U.uPrtB, uCut: U.uCut, uRes: res, ...over },
     vertexShader: SHARED_VERT + /* glsl */`attribute vec3 aOther, aSide, aCol; uniform vec2 uRes; varying vec3 vO, vC, vW; varying float vA, vS, vPx;
     void main(){ vec3 p=skTurP(position,aSide.z), o=skTurP(aOther,aSide.z); vO=position; vC=aCol; vec4 wp=modelMatrix*vec4(p,1.); vW=wp.xyz; vec4 v=viewMatrix*wp, w=viewMatrix*modelMatrix*vec4(o,1.);
       float nearZ=-.45; if(v.z>nearZ&&w.z<nearZ) v=mix(v,w,(v.z-nearZ)/(v.z-w.z)); else if(w.z>nearZ&&v.z<nearZ) w=mix(w,v,(w.z-nearZ)/(w.z-v.z));

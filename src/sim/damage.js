@@ -1,6 +1,7 @@
 // Damage to ships, fires, flooding and the ways a ship sinks.
 import { clamp, worldToLocal, localToWorld, smoothstep, KN } from '../core/math.js';
 import { waterDepth } from './util.js';
+import { structuralHit, stepStructure, spillOil, igniteOil } from './structure.js';
 
 const WARSHIP = { carrier: 1, battleship: 1, destroyer: 1, corvette: 1, patrol: 1 };
 const FUEL = { tanker: 1, carrier: 0.55 };
@@ -21,6 +22,7 @@ export function hitByTorpedo(S, s, x, z, depth) {
   const blow = r() < boom, side = Math.sign(l.right) || 1;
   damageShip(S, s, blow ? dmg * 2.6 : dmg, pos, { side, rel, keel, blow, torpedo: true });
   if (blow) S.bus.emit('shipExplosion', { ship: s, pos: { x: s.x, y: 6, z: s.z }, size: s.type === 'battleship' || s.type === 'carrier' || isMunition(s) ? 1 : 0.65 });
+  igniteOil(S, x, z, blow ? 70 : 18, blow ? 1 : 0.25);
 }
 
 export function damageShip(S, s, amount, pos, info = {}) {
@@ -28,6 +30,7 @@ export function damageShip(S, s, amount, pos, info = {}) {
   s.hp = Math.max(0, s.hp - amount); s.smoke = clamp(Math.max(s.smoke, 0.25 + 0.6 * (1 - s.hp / s.maxHp)));
   if (info.torpedo) { s.ai.leak = (s.ai.leak || 0) + 1; s.ai.side = info.side; s.ai.rel = info.rel; s.ai.last = info; }
   S.bus.emit('shipDamaged', { ship: s, pos, amount });
+  structuralHit(S, s, amount, pos, info); // parts, fire sites and oil; own random stream, no effect on the result of a mission
   if (s.hp <= 0) startSinking(S, s, info);
   else if (s.hp < s.maxHp * 0.45 && s.state !== 'dead' && !s.anchored && S.rng() < 0.6) { s.state = 'dead'; S.say('dead' + s.id, `${s.name} is stopped`, 'good', 'Watch officer', 30); }
 }
@@ -52,11 +55,11 @@ function startSinking(S, s, info = {}) {
   S.bus.emit('shipSinking', { ship: s });
   if (s.sink.broken) S.bus.emit('shipBreakup', { ship: s, pos: { x: s.x, y: 0, z: s.z } });
   S.say('sink' + s.id, `${s.name} is going down${{ capsize: ', she capsizes', broken: ', her back is broken', stern: ' by the stern', bow: ' by the bow' }[mode] || ''}`, 'good', 'Watch officer', 1);
-  S.lastSink = S.world.t; S.sinkEnd = Math.max(S.sinkEnd || 0, S.world.t + duration);
+  spillOil(S, s, 0, 0, true); S.lastSink = S.world.t; S.sinkEnd = Math.max(S.sinkEnd || 0, S.world.t + duration);
 }
 
 export function stepShipDamage(S, s, dt) {
-  const a = s.ai;
+  const a = s.ai; if (s.sink || s.fire > 0 || s.parts) stepStructure(S, s, dt);
   if (s.sink) {
     const k = s.sink; if (s.state === 'sunk') return;
     k.t += dt; const p = k.progress = Math.min(1, k.t / k.duration);
@@ -65,7 +68,7 @@ export function stepShipDamage(S, s, dt) {
     const y = -(s.freeboard * 0.8 * smoothstep(0, 0.6, p)) + (k.y1 + s.freeboard * 0.8) * Math.pow(clamp((p - 0.5) / 0.5), 2);
     k.y = Math.max(y, k.bottom); k.resting = k.y <= k.bottom + 0.01;
     s.speed *= Math.exp(-dt / 18); s.fire = clamp(s.fire - dt * (p > 0.6 ? 0.05 : 0)); s.smoke = Math.max(s.fire, s.smoke - dt * (p > 0.7 ? 0.03 : 0));
-    if (!a.boom && p > 0.35 && p < 0.7 && S.rng() < dt * 0.012) { a.boom = true; const f = localToWorld(s, 0, S.rng.range(-0.3, 0.3) * s.length); S.bus.emit('shipExplosion', { ship: s, pos: { x: f.x, y: 4, z: f.z }, size: 0.4 }); }
+    if (!a.boom && p > 0.35 && p < 0.7 && S.rng() < dt * 0.012) { a.boom = true; const f = localToWorld(s, 0, S.rng.range(-0.3, 0.3) * s.length); S.bus.emit('shipExplosion', { ship: s, pos: { x: f.x, y: 4, z: f.z }, size: 0.4 }); igniteOil(S, f.x, f.z, 40, 0.8); }
     if (p >= 1) { s.state = 'sunk'; s.speed = 0; s.fire = 0; a.sunkT = S.world.t; if (!k.resting) s.smoke = 0; S.bus.emit('shipSunk', { ship: s }); }
     return;
   }

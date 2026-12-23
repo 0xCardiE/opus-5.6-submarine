@@ -1,0 +1,36 @@
+<!doctype html><meta charset="utf-8"><title>loss bench</title>
+<!-- the real sim, ocean, sky, ships and effects. ?ships=cargo,tanker:jp &hits=t:shipIndex:fwd(-1..1):side:kind(t torpedo,s shell,b explosion,k sink)[:height],.. &heading=deg &gap=m &mode=broken.. (forces the way to sink) &p=0..1 (jump to this sinking progress) &follow=index (camera and look relative to the ship) &t=seconds &env= &pl=x,z (player position) -->
+<script type="importmap">{"imports":{"three":"../vendor/three.module.js","three/utils":"../vendor/BufferGeometryUtils.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { bench } from './harness.js';
+import { createAtmosphere } from '../src/render/atmosphere.js';
+import { createOcean } from '../src/render/ocean.js';
+import { createEffects } from '../src/fx/effects.js';
+import { createShip } from '../src/models/ships.js';
+import { createSim } from '../src/sim/sim.js';
+import * as DMG from '../src/sim/damage.js';
+import * as SV from '../src/sim/survivors.js';
+import { localToWorld } from '../src/core/math.js';
+import { OutsideCamera } from '../src/render/outside.js';
+const Q = new URLSearchParams(location.search), num = (k, d) => (Q.get(k) === null ? d : +Q.get(k));
+bench((ctx) => {
+  const { scene, env, waves, bus, camera } = ctx, name = Q.get('env') || 'tropic', atmo = createAtmosphere(ctx), ocean = createOcean(ctx), fx = createEffects(ctx); atmo.setPreset(name); scene.add(atmo.group, ocean.group, fx.group);
+  const H = num('heading', 90) * Math.PI / 180, gap = num('gap', 260), [px, pz] = (Q.get('pl') || '9000,9000').split(',').map(Number);
+  const list = (Q.get('ships') || 'cargo').split(',').map((e, i) => { const [type, nation = 'uk', cargo] = e.split(':'); return { type, nation, cargo, name: 'SS ' + type + i, x: 0, z: -i * gap, heading: H, speed: num('kn', 0), anchored: false, role: 'convoy', isTarget: true }; });
+  const sim = createSim({ id: 'loss', env: name, seaDepth: num('sea', 3000), player: { x: px, z: pz, heading: 0, depth: 0, telegraph: 2 }, torpedoes: 4, gunAmmo: 60, bow: 4, stern: 1, ships: list, objectives: [{ id: 'a', text: '', kind: 'sinkTonnage', amount: 1e9 }], limit: 50000 }, { waves, bus, seed: num('seed', 3) }), w = sim.world, S = sim._S;
+  if (!w.survivors) { SV.initSurvivors?.(S); S._mine = true; }
+  const models = new Map(); for (const s of w.ships) { const m = createShip(s.type, s.nation, ctx, { name: s.name }); models.set(s.id, m); scene.add(m.group); } fx.setShipModels(models); const all = [...w.ships];
+  const hits = (Q.get('hits') || '').split(',').filter(Boolean).map((e) => { const [t, i, f, side, kind, up] = e.split(':'); return { t: +t, i: +i, f: +f, side: +side, kind, up: +(up || 5) }; });
+  const fire = (h) => { const s = all[h.i], o = localToWorld(s, h.side * s.beam * 0.45, h.f * s.length / 2); if (h.kind === 't') { DMG.hitByTorpedo(S, s, o.x, o.z, 3); if (Q.get('hp')) s.hp = Math.max(s.hp, +Q.get('hp') * s.maxHp); }
+    else if (h.kind === 's') { const pos = { x: o.x, y: h.up, z: o.z }; bus.emit('shellHit', { pos, ship: s, kind: 'deck' }); s.fire = Math.min(1, s.fire + 0.06); s.damage.push({ fwd: h.f * s.length / 2, right: h.side * s.beam * 0.45, size: 0.18 }); DMG.damageShip(S, s, 4, pos, { side: h.side, rel: h.f }); }
+    else if (h.kind === 'k') DMG.damageShip(S, s, 1e5, { x: o.x, y: 0, z: o.z }, { torpedo: true, side: h.side, rel: h.f, keel: Q.get('mode') === 'broken' }); else bus.emit('shipExplosion', { ship: s, pos: { x: s.x, y: 6, z: s.z }, size: 1 });
+    if (Q.get('fire')) s.fire = +Q.get('fire'); };
+  const F = new THREE.Vector3(), cam0 = camera.position.clone(), look = (Q.get('look') || '0,5,0').split(',').map(Number), sunkAt = new Map(); let T = 0;
+  window.__w = w; window.__S = S; window.__fx = fx; window.__sim = sim; window.__cam = (c, l) => { cam0.set(...c); look.splice(0, 3, ...l); };
+  return (dt) => { const t0 = T; T += dt; for (const h of hits) if (h.t >= t0 && h.t < T) fire(h); for (const s of all) if (Q.get('p') && s.sink && !s._j) { s._j = 1; s.sink.t = +Q.get('p') * s.sink.duration; }
+    sim.step(dt); if (S._mine) SV.stepSurvivors?.(S, dt); for (const s of w.ships) models.get(s.id).update(dt, s); for (const s of all) if (!w.ships.includes(s)) models.get(s.id).group.visible = false;
+    if (Q.get('follow') !== null) { const s = all[+Q.get('follow')]; const y = Q.get('dy') ? (s.sink?.y || 0) + (models.get(s.id).fall?.() || 0) : 0; camera.position.set(cam0.x + s.x, cam0.y + y, cam0.z + s.z); camera.lookAt(s.x + look[0], look[1] + y, s.z + look[2]); } if (Q.get('sv')) { const q = w.survivors.find((e) => e.kind === Q.get('sv')); if (q) { camera.position.set(cam0.x + q.x, cam0.y, cam0.z + q.z); camera.lookAt(q.x + look[0], look[1], q.z + look[2]); } } camera.updateMatrixWorld(true); env.uniforms.uCamUnder.value = camera.position.y < waves.heightAt(camera.position.x, camera.position.z) ? 1 : 0;
+    if (Q.get('clear') && env.uniforms.uCamUnder.value) { OutsideCamera.fog(env, true); env.exposure = OutsideCamera.exposure(env, -camera.position.y); } fx.update(dt, w); F.set(camera.position.x, 0, camera.position.z); atmo.update(dt, w, F); ocean.update(dt, w); };
+}, { noLights: true, cam: [90, 14, 130], look: [0, 6, 0], fov: 45 });
+</script>

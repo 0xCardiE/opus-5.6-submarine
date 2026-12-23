@@ -1,0 +1,49 @@
+<!doctype html><meta charset="utf-8"><title>aircraft bench</title>
+<script type="importmap">{"imports":{"three":"../vendor/three.module.js","three/utils":"../vendor/BufferGeometryUtils.js"}}</script>
+<script type="module">
+// ?mode=model&kind=bomber:uk&yaw=..&pitch=..&bank=..   one plane near the origin at 0,0,0 (the camera orbits it)
+// ?mode=row        all types in a row     ?mode=sky   planes at ranges over the sea     ?mode=raid&waves=bomber:uk,bomber:us&seed=2&gun=1  the real simulation with a scripted gunner
+// ?mode=fx&ev=bomb|crash|puff|down|fish|flak&at=x,z    one effect
+import * as THREE from 'three';
+import { bench } from './harness.js';
+import { createAtmosphere } from '../src/render/atmosphere.js';
+import { createOcean } from '../src/render/ocean.js';
+import { createAircraft } from '../src/models/aircraft.js';
+import { createAirFX } from '../src/fx/air.js';
+const q = new URLSearchParams(location.search), D = Math.PI / 180, num = (k, d) => (q.has(k) ? +q.get(k) : d), mode = q.get('mode') || 'model';
+const base = (type, nation, x, y, z, o = {}) => ({ id: (base.n = (base.n || 0) + 1), type, nation, x, y, z, heading: 0, pitch: 0, bank: 0, speed: 66, hp: 10, maxHp: 10, smoke: 0, state: 'search', load: 1, ...o });
+bench(async (ctx) => {
+  const { scene, bus, camera, waves } = ctx, atmo = createAtmosphere(ctx); scene.add(atmo.group); const sea = q.get('ocean') === '0' || mode === 'model' || mode === 'row' ? null : createOcean(ctx); if (sea) scene.add(sea.group);
+  const list = [], p = { x: 0, z: 0, depth: 0, heading: 0, speed: 5, surfaced: true, flak: {} }, world = window.world = { t: 0, scenario: { air: {} }, player: p, ships: [], torpedoes: [], shells: [], flares: [], aircraft: list, bombs: [], airTorpedoes: [], flakShells: [] }, focus = new THREE.Vector3(); let sim = null, brain = null, subm = null, eff = null, extra = null;
+  if (mode === 'model' || mode === 'row') {
+    const K = mode === 'row' ? ['bomber:uk', 'bomber:us', 'bomber:it', 'fighter:uk', 'torpedo:jp', 'bomber:jp', 'fighter:jp'] : [q.get('kind') || 'bomber:uk'];
+    let x = 0; const m = K.map((k, i) => { const [t, n] = k.split(':'), a = createAircraft(t, n, ctx), s = base(t, n, mode === 'row' ? x : 0, mode === 'row' ? 60 : num('y', 60), 0, { heading: num('yaw', 0) * D, pitch: num('pitch', 0) * D, bank: num('bank', 0) * D }); x += i < 2 ? 32 : 22; scene.add(a.group); return [a, s]; });
+    let tris = 0; for (const [a] of m) a.group.traverse((o) => { if (o.geometry) tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; }); window.__tris = tris;
+    return (dt) => { for (const [a, s] of m) a.update(dt, s); atmo.update(dt, world, focus); };
+  }
+  const fx = createAirFX(ctx); scene.add(fx.group); window.fx = fx;
+  if (mode === 'raid') {
+    const { createSim } = await import('../src/sim/sim.js'), { SCENARIOS } = await import('../src/world/scenarios.js'), { launchWave, flakLead } = await import('../src/sim/air.js'), { createSubmarine } = await import('../src/models/submarine.js'), { createEffects } = await import('../src/fx/effects.js');
+    const sc = { ...SCENARIOS.find((s) => s.id === 'biscay'), env: q.get('env') || 'biscay' }; if (q.has('waves')) sc.air = { ...sc.air, first: 1e9, gap: [1e9, 1e9], skill: num('skill', 1) }; sim = window.sim = createSim(sc, { bus, waves, seed: num('seed', 2) }); if (q.has('waves')) launchWave(sim._S, q.get('waves').split(',').map((k) => k.split(':')), { from: num('from', 300) * D, sun: false, dist: num('dist', 2600) });
+    subm = createSubmarine('type7', ctx); subm.setView?.('outside'); scene.add(subm.group); eff = createEffects(ctx); scene.add(eff.group); const o = {}; let acc = 0;
+    brain = () => { const P = sim.world.player; if (!num('gun', 1)) return; sim.cmd.manFlak(true); const a = sim.world.aircraft.filter((s) => s.state !== 'falling').sort((s, u) => Math.hypot(s.x - P.x, s.z - P.z) - Math.hypot(u.x - P.x, u.z - P.z))[0]; if (!a) return sim.cmd.fireFlak(false); flakLead(P, a, o); acc += 0.05; sim.cmd.aimFlak(o.yaw + 0.012 * Math.sin(acc * 2.1), o.pitch + 0.01 * Math.sin(acc * 1.7)); sim.cmd.fireFlak(o.range < 950); };
+    const stop = q.get('until'); extra = { hit: null }; bus.on(stop || 'none', (e) => { if (!extra.hit) extra.hit = { t: 0, e }; });
+  }
+  if (mode === 'sky') { const r = [[0, 'bomber:uk', 500, 90], [8, 'bomber:us', 1000, 150], [-10, 'fighter:uk', 420, 60], [-20, 'torpedo:jp', 350, 40], [16, 'bomber:it', 800, 110], [24, 'bomber:uk', 2600, 260], [26, 'bomber:us', 3000, 300], [20, 'fighter:jp', 2000, 220]]; for (const [b, k, d, y] of r) { const [t, n] = k.split(':'); list.push(base(t, n, Math.sin(b * D) * d, y, -Math.cos(b * D) * d, { heading: (b + num('rel', 100) + b * 3) * D, bank: num('bank', 12) * D })); } }
+  const [ax, az] = (q.get('at') || '0,-120').split(',').map(Number), ev = q.get('ev'); let fired = false;
+  const plane = base('bomber', q.get('nation') || 'uk', ax - 120, 70, az, { heading: 90 * D, state: ev === 'down' ? 'falling' : 'attack', smoke: ev === 'down' ? 1 : ev === 'smoke' ? 0.6 : 0, pitch: ev === 'down' ? -0.35 : 0, bank: ev === 'down' ? 0.8 : 0 });
+  if (mode === 'fx' && (ev === 'down' || ev === 'smoke')) list.push(plane);
+  const fire = () => { const pos = { x: ax, y: 0, z: az }; if (ev === 'bomb') for (let i = 0; i < 3; i++) bus.emit('bombExplode', { pos: { x: ax + i * 21 - 21, y: 0, z: az + i * 4 }, distance: 50 }); if (ev === 'crash') bus.emit('aircraftCrash', { pos }); if (ev === 'puff') for (let i = 0; i < 6; i++) bus.emit('flakBurst', { pos: { x: ax + i * 9 - 25, y: 30 + (i * 7) % 11, z: az } }); if (ev === 'hit') { bus.emit('airTorpedoHit', { pos }); } if (ev === 'fish') world.airTorpedoes.push({ id: 1, x: ax, y: 14, z: az, heading: 70 * D, speed: 60, inAir: true, run: 0 }, { id: 2, x: ax - 40, y: -3, z: az + 30, heading: 60 * D, speed: 21, inAir: false, run: 200 }); };
+  let T = 0, shell = 0;
+  return (dt) => {
+    T += dt; let w = world;
+    if (sim) { if (!(extra.hit && (extra.hit.t += dt) > num('after', 1))) { for (let i = 0; i < num('speed', 1); i++) { brain(); sim.step(dt); } } else dt = 0; w = sim.world; subm.update(dt, w.player); const P = w.player; focus.set(P.x, 0, P.z);
+      const a = w.aircraft[0], v = q.get('view') || 'flak'; if (v === 'flak') { const y = P.heading + P.flak.yaw; camera.position.set(P.x - Math.sin(P.heading) * 4.4 - Math.sin(y) * 0.9, 7.2 + waves.heightAt(P.x, P.z) * 0.5, P.z + Math.cos(P.heading) * 4.4 + Math.cos(y) * 0.9); camera.rotation.set(P.flak.pitch, -y, 0, 'YXZ'); } else if (v === 'plane' && a) { camera.position.set(a.x + 45, a.y + 12, a.z + 40); camera.lookAt(a.x, a.y, a.z); } else if (v === 'boat') { const b = num('vb', 200) * D, r = num('vr', 120); camera.position.set(P.x + Math.sin(b) * r, num('vy', 14), P.z - Math.cos(b) * r); camera.lookAt(P.x, 8, P.z); } else if (v === 'fish' && w.airTorpedoes[0]) { const f = w.airTorpedoes[0]; camera.position.set(f.x + 45, num('vy', 16), f.z + 45); camera.lookAt(f.x, 0, f.z); } else if (v === 'event' && extra.hit) { const e = extra.hit.e.pos; const dx = e.x - P.x, dz = e.z - P.z, l = Math.hypot(dx, dz) || 1, r = num('vr', 140); camera.position.set(e.x - dx / l * r, 9, e.z - dz / l * r); camera.lookAt(e.x, e.y * 0.6 + 12, e.z); } camera.updateMatrixWorld(true); eff.update(dt, w); }
+    else { for (const a of list) { a.x += Math.sin(a.heading) * a.speed * dt; a.z -= Math.cos(a.heading) * a.speed * dt; if (a.state === 'falling') { a.y = Math.max(20, a.y - 14 * dt); a.bank += 0.5 * dt; } if (mode === 'sky') { a.x -= Math.sin(a.heading) * a.speed * dt; a.z += Math.cos(a.heading) * a.speed * dt; } }
+      for (const f of world.airTorpedoes) { const s = f.speed * dt; f.x += Math.sin(f.heading) * s; f.z -= Math.cos(f.heading) * s; if (f.inAir) { f.y -= 11 * dt; if (f.y <= 0) { f.inAir = false; f.speed = 21; f.y = -3; } } else f.run += s; }
+      if (ev === 'flak') { shell -= dt; if (shell <= 0 && T < 60) { shell = 0.133; world.flakShells.push({ id: 5000 + T * 100 | 0, x: 0, y: 6, z: 0, vx: 640 * Math.sin(ax * D), vy: 640 * 0.14, vz: -640 * Math.cos(ax * D), owner: 'player', age: 0 }); bus.emit('flakFired', { owner: 'player', pos: { x: 0, y: 6, z: 0 }, dir: { x: Math.sin(ax * D), y: 0.14, z: -Math.cos(ax * D) } }); } for (const s of world.flakShells) { s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt; s.vy -= 9.8 * dt; s.age += dt; } world.flakShells = world.flakShells.filter((s) => s.age < 1.6 || (bus.emit('flakBurst', { pos: { x: s.x, y: s.y, z: s.z } }), false)); }
+      if (mode === 'fx' && !fired && T > 0.2) { fired = true; fx.update(0.001, world); fire(); } }
+    atmo.update(dt, w, focus); sea?.update(dt, w); fx.update(dt, w); window.__fx = fx.stats?.();
+  };
+}, { noLights: true, noSky: true, env: 'biscay', cam: mode === 'model' ? [24, 66, -26] : mode === 'row' ? [62, 92, -120] : [0, 8, 60], look: mode === 'model' ? [0, 60, 0] : mode === 'row' ? [62, 58, 0] : [0, 25, -120], fov: 45 });
+</script>

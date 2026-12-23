@@ -16,7 +16,7 @@ export function tub(k, P, x, y, f, r, h = 1.1, ax = 1, floor = true) {
   k.set(ID.METAL, P.up); if (floor) k.prism(o, y - 0.15, y, { bottom: true, top: ID.STEELDECK, topCol: P.deck }); if (h) { k.prism(o, y, y + h, { top: false }); k.prism(o.map((p) => [x + (p[0] - x) * 0.965, f + (p[1] - f) * 0.965]).reverse(), y, y + h, { top: false }); }
 }
 export function funnel(k, P, x, y, f, rx, rf, h, o = {}) {
-  const rk = o.rake ?? 0.1, top = [x, y + h, f - h * rk], ax = rx / rf, col = o.col || P.funnel;
+  const rk = o.rake ?? 0.1, top = [x, y + h, f - h * rk], ax = rx / rf, col = o.col || P.funnel; k.begin('funnel', x, y, f, { h, r: rx });
   k.set(ID.METAL, col).sweep([[x, y - 0.6, f + 0.6 * rk], [x, y + h * 0.5, f - h * rk * 0.5], top], [rf * (o.flare || 1.04), rf, rf * 0.98], 24, { ax, dark: true });
   if (o.cap !== false) { k.set(ID.METAL, o.capCol || P.black); const c = o.capH || Math.max(0.9, h * 0.13); k.sweep([[x, y + h - c, f - (h - c) * rk], [x, y + h + 0.02, f - h * rk - 0.02]], [rf * 1.055, rf * 1.055], 24, { ax, caps: false }); }
   if (o.band) { k.set(ID.METAL, o.band); k.sweep([[x, y + h * 0.55, f - h * 0.55 * rk], [x, y + h * 0.76, f - h * 0.76 * rk]], rf * 1.035, 24, { ax, caps: false }); }
@@ -24,23 +24,23 @@ export function funnel(k, P, x, y, f, rx, rf, h, o = {}) {
     k.rod([x, y, f + rf * 1.09], [x, y + h + 0.5, f + rf * 1.07 - (h + 0.5) * rk], 0.1); k.rod([x + rx * 0.35, y, f - rf * 1.03], [x + rx * 0.35, y + h + 0.2, f - rf * 1.02 - h * rk], 0.1);
     k.both((s) => { for (let i = 0; i < 2; i++) { const e = [x + s * (rx + 4 + i), y - 0.4, f + (i ? -1 : 1) * rf * 1.6]; k.line([x + s * rx * 0.9, y + h * 0.88, f - h * rk * 0.88 + (i ? -1 : 1) * rf * 0.3], e, 0.045); } });
     k.both((s) => k.line([x + s * rx * 0.96, y + 0.4, f + rf * 0.25], [x + s * rx * 0.96, y + h * 0.95, f + rf * 0.25 - h * rk], 0.32, 0.32, mul(col, 0.5))); }
-  k.anchors.funnels.push(k.pt(...top));
+  k.end(); k.anchors.funnels.push(k.pt(...top));
 }
 /** pole mast with cross-tree and stays. returns truck height */
 export function mast(k, P, f, y, h, o = {}) {
-  const r = o.r || 0.3, rk = o.rake || 0, top = [0, y + h, f - h * rk], at = (t) => [0, y + h * t, f - h * rk * t]; k.set(ID.METAL, o.col || P.mast || P.up);
+  const r = o.r || 0.3, rk = o.rake || 0, top = [0, y + h, f - h * rk], at = (t) => [0, y + h * t, f - h * rk * t]; k.begin('mast', 0, y, f, { h, r }); k.set(ID.METAL, o.col || P.mast || P.up);
   k.tube([0, y, f], at(0.62), r, r * 0.75, 10); k.tube(at(0.6), top, r * 0.5, r * 0.22, 8);
   if (o.tripod) k.both((s) => k.rod([s * o.tripod, y, f - (o.tripodF ?? 3)], at(0.6), r * 0.62));
   if (o.yard) { const p = at(o.yardT || 0.72); k.rod([-o.yard, p[1], p[2]], [o.yard, p[1], p[2]], 0.09); k.both((s) => { k.line([s * o.yard, p[1], p[2]], at(0.93), 0.03); for (let i = 1; i <= 3; i++) k.line([s * o.yard * i / 3.2, p[1], p[2]], [s * (o.hal || 2.5) * (0.6 + i * 0.13), y + 1, f - 1.5], 0.02); }); }
   if (o.nest) { const p = at(o.nest); k.set(ID.METAL, P.up); k.at(0, p[1], p[2], 0, () => { k.cyl(0, 0, 0.35, 0.6, 0.75, 1.25, 10); }); }
   if (o.stays) { const w = o.stays; k.both((s) => { for (const d of [1.2, -1.2, -3.2]) k.line([s * w, y + (o.stayY || 0), f + d], at(0.6), 0.045); k.line([s * w * 0.8, y + (o.stayY || 0), f - 1], at(0.95), 0.03); }); }
-  return top;
+  k.end(); return top;
 }
 /** cargo derricks lying at an angle from a mast foot. dirs: +1 forward, -1 aft */
 export function derricks(k, P, f, y, h, len, dirs = [1, -1], o = {}) {
   k.set(ID.METAL, P.mast || P.up); if (o.house !== false) { k.set(ID.WALL, P.up, WS.PORTS); k.prism(k.rr(0, f, o.w || 5, 3.2, 0.4, 0.4), y, y + 2.6, { top: ID.STEELDECK, topCol: P.deck }); }
-  const y0 = y + (o.house === false ? 1.4 : 3); for (const d of dirs) k.both((s) => { const lift = o.lift ?? 0.22, a = [s * 1.5, y0, f + d * 0.5], b = [s * (o.spread || 2.7), y0 + len * lift, f + d * (0.5 + len * Math.sqrt(1 - lift * lift))]; k.set(ID.METAL, P.mast || P.up).rod(a, b, 0.19, 0.12);
-    k.line(b, [s * 0.4, y + h * 0.62, f], 0.05); k.line(b, [s * 1.2, y + 3, f + d * 0.4], 0.035); k.line(b, [s * 5.5, y - 0.2, b[2] - d * 4], 0.035); winch(k, P, s * 1.9, y + (o.house === false ? 0 : 0), f + d * 2.6); });
+  const y0 = y + (o.house === false ? 1.4 : 3); for (const d of dirs) k.both((s) => { const lift = o.lift ?? 0.22, a = [s * 1.5, y0, f + d * 0.5], b = [s * (o.spread || 2.7), y0 + len * lift, f + d * (0.5 + len * Math.sqrt(1 - lift * lift))]; k.begin('mast', 0, y, f, { h }).set(ID.METAL, P.mast || P.up).rod(a, b, 0.19, 0.12);
+    k.line(b, [s * 0.4, y + h * 0.62, f], 0.05); k.line(b, [s * 1.2, y + 3, f + d * 0.4], 0.035); k.line(b, [s * 5.5, y - 0.2, b[2] - d * 4], 0.035); k.end(); winch(k, P, s * 1.9, y + (o.house === false ? 0 : 0), f + d * 2.6); });
 }
 export function winch(k, P, x, y, f) { if (!k.q) return; k.set(ID.METAL, P.dark || P.up).box(x, y, f, 1.5, 0.5, 1.3); k.tube([x - 0.9, y + 0.75, f], [x + 0.9, y + 0.75, f], 0.36, 0.36, 8); }
 export function hatch(k, P, f, y, w, l, x = 0) {

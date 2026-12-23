@@ -10,8 +10,12 @@ import { createOcean } from './render/ocean.js';
 import { createAtmosphere } from './render/atmosphere.js';
 import { createShip } from './models/ships.js';
 import { createSubmarine } from './models/submarine.js';
+import { createTorpedoes } from './models/sub/torpedo.js';
 import { createInterior } from './models/interior.js';
 import { createEffects } from './fx/effects.js';
+import { createAirFX } from './fx/air.js';
+import { OutsideCamera, OUTSIDE_FOV } from './render/outside.js';
+import { nextRepair, newSystems } from './sim/repairs.js';
 import { SCENARIOS } from './world/scenarios.js';
 import { createTerrain } from './world/terrain.js';
 import { createLandscape } from './world/landscape.js';
@@ -22,8 +26,8 @@ import { CREDITS } from './credits.js';
 
 const params = new URLSearchParams(location.search);
 const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem('sk.' + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem('sk.' + k, JSON.stringify(v)); } catch { /* private mode */ } } };
-const BASE_FOV = { menu: 42, bridge: 62, gun: 52, periscope: 44, control: 60 };
-const MAX_ZOOM = { bridge: 7, gun: 3.5, periscope: 6, control: 1.6, menu: 1 };
+const BASE_FOV = { menu: 42, bridge: 62, gun: 52, periscope: 44, control: 60, flak: 62, outside: OUTSIDE_FOV };
+const MAX_ZOOM = { bridge: 7, gun: 3.5, periscope: 6, control: 1.6, menu: 1, flak: 2, outside: 1 };
 
 class Game {
   constructor() {
@@ -38,17 +42,17 @@ class Game {
     this.fade = { v: 0, to: 1, then: null }; this.shake = 0; this.wet = 0; this.damageFlash = 0;
     this.view = { mode: 'menu', bearing: 0, pitch: 0, zoom: 1, fov: 42 * DEG, timeScale: 1, paused: false, binoculars: false, project: (x, y, z) => this.project(x, y, z) };
     this.controlYaw = 0; this.controlPitch = 0; this.zoomTarget = 1; this.eye = new THREE.Vector3(); this.tmp = new THREE.Vector3(); this.q = new THREE.Quaternion(); this.e = new THREE.Euler(0, 0, 0, 'YXZ');
-    this.ships = new Map(); this.shipPool = [];
+    this.outside = new OutsideCamera(this.ctx); this.view.outside = this.outside.info; this.ships = new Map(); this.shipPool = [];
     addEventListener('resize', () => this.resize()); this.resize(); this.bindInput(); this.bindBus();
     this.canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); fatal('The graphics context was lost. Reload the page to continue.'); });
   }
   async load() {
     const step = async (p, text, fn) => { this.hud?.setLoading?.(p, text); await new Promise((r) => setTimeout(r, 0)); const t0 = performance.now(); const v = await fn(); if (params.has('debug')) console.info(text, Math.round(performance.now() - t0), 'ms'); return v; };
-    this.audio = createAudio({ bus: this.bus }); this.audio.setVolume?.(store.get('vol', 0.8));
+    this.audio = createAudio({ bus: this.bus }); this.audio.setVolume?.(store.get('vol', 0.8)); this.audio.setVoices?.(store.get('voices', true)); this.audio.setMusicVolume?.(store.get('music', 1));
     this.hud = createHUD(document.getElementById('hud'), { bus: this.bus, actions: this.actions() }); this.hud.setCredits?.(CREDITS);
     this.atmo = await step(0.1, 'Reading the weather', () => createAtmosphere(this.ctx)); this.scene.add(this.atmo.group);
     this.ocean = await step(0.3, 'Filling the ocean', () => createOcean(this.ctx)); this.scene.add(this.ocean.group);
-    this.fx = await step(0.5, 'Arming torpedoes', () => createEffects(this.ctx)); this.scene.add(this.fx.group);
+    this.fx = await step(0.5, 'Arming torpedoes', () => createEffects(this.ctx)); this.scene.add(this.fx.group); this.airfx = createAirFX(this.ctx); this.scene.add(this.airfx.group); this.fish = createTorpedoes(this.ctx); this.scene.add(this.fish.group);
     this.interior = await step(0.65, 'Checking the control room', () => createInterior(this.ctx));
     await step(0.8, 'Raising steam', () => this.setupMenuScene());
     await step(0.92, 'Closing the hatches', () => this.warm());
@@ -81,13 +85,13 @@ class Game {
     this.clearMission(); this.setEnv('sunset'); this.menuT = 0;
     this.sub = createSubmarine('type7', this.ctx); this.sub.setView?.('outside'); this.scene.add(this.sub.group);
     const mk = (id, type, nation, x, z) => ({ id, type, nation, name: '', x, z, heading: 1.9, speed: 4, hp: 1, maxHp: 1, length: 118, beam: 16, draft: 7, height: 22, state: 'cruise', alert: 0, fire: 0, smoke: 0.5, damage: [], sink: null, light: null });
-    const p = { x: 0, z: 0, depth: 0, orderedDepth: 0, vy: 0, heading: 1.75, orderedHeading: null, rudder: 0, speed: 2.2, telegraph: 5, pitch: 0, roll: 0, surfaced: true, battery: 1, diesel: true, air: 1, hull: 1, flooding: 0, silent: false, noise: 0, visibility: 1, scope: 0, scopeWanted: false, seaFloor: 3000, tubes: [], torpedoes: 0, salvo: 1, gun: { yaw: 0, pitch: 0, ready: 1, ammo: 0, manned: false }, tdc: { targetId: null, quality: 0, solution: null } };
-    this.world = { t: 0, status: 'running', stats: { sunk: [] }, objectives: [], alert: 0, detection: 0, player: p, ships: [mk('m1', 'cargo', 'uk', -900, -500), mk('m2', 'tanker', 'uk', -1300, -200), mk('m3', 'destroyer', 'uk', -500, -1100)], torpedoes: [], depthCharges: [], shells: [], flares: [], contacts: [], pings: [] };
+    const p = { x: 0, z: 0, depth: 0, orderedDepth: 0, vy: 0, heading: 1.75, orderedHeading: null, rudder: 0, speed: 2.2, telegraph: 5, pitch: 0, roll: 0, surfaced: true, battery: 1, diesel: true, air: 1, hull: 1, flooding: 0, silent: false, noise: 0, visibility: 1, scope: 0, scopeWanted: false, seaFloor: 3000, tubes: [], torpedoes: 0, salvo: 1, gun: { yaw: 0, pitch: 0, ready: 1, ammo: 0, manned: false }, flak: { manned: false, yaw: Math.PI, pitch: 0.42, drum: 40, drumSize: 40, rounds: 0, reload: 1, firing: false }, systems: newSystems(), repair: { priority: null, job: null, progress: 0 }, tdc: { targetId: null, quality: 0, solution: null } };
+    this.world = { t: 0, status: 'running', stats: { sunk: [] }, objectives: [], alert: 0, detection: 0, player: p, ships: [mk('m1', 'cargo', 'uk', -900, -500), mk('m2', 'tanker', 'uk', -1300, -200), mk('m3', 'destroyer', 'uk', -500, -1100)], torpedoes: [], depthCharges: [], shells: [], flares: [], contacts: [], pings: [], aircraft: [], bombs: [], airTorpedoes: [], flakShells: [], survivors: [], slicks: [] };
     for (const s of this.world.ships) this.addShip(s);
-    this.fx.setShipModels?.(this.ships);
+    this.fx.setShipModels?.(this.ships); this.airfx.reset?.();
   }
   addShip(s) { const m = createShip(s.type, s.nation, this.ctx, { name: s.name }); this.ships.set(s.id, m); this.scene.add(m.group); return m; }
-  toMenu() { this.state = 'menu'; this.scale = 1; this.input.enabled = false; this.input.unlock(); this.view.mode = 'menu'; this.paused = false; this.fadeIn(); this.hud.setPaused?.(false); this.hud.showMenu(SCENARIOS); }
+  toMenu() { this.state = 'menu'; this.scale = 1; this.input.enabled = false; this.input.unlock(); this.view.mode = 'menu'; this.pendingMode = null; this.bus.emit('viewChanged', { mode: 'menu' }); this.paused = false; this.fadeIn(); this.hud.setPaused?.(false); this.hud.showMenu(SCENARIOS); }
   start(id) {
     this.state = 'loading'; this.hud.setLoading?.(0.6, 'Casting off'); this.fade.v = 0; setTimeout(() => { try { this.begin(id); } catch (e) { console.error(e); fatal('This mission could not start: ' + e.message); return; } this.hud.setLoading?.(1, ''); this.last = performance.now(); }, 60);
   }
@@ -97,7 +101,7 @@ class Game {
     this.sim = createSim(sc, { terrain: this.terrain, waves: this.waves, bus: this.bus, seed: +(params.get('seed') || Date.now() % 1e6) }); this.world = this.sim.world;
     this.sub = createSubmarine(sc.boat, this.ctx, { emblem: { sc7: 'horseshoe', scapa: 'bull' }[sc.id] ?? null, number: null }); this.scene.add(this.sub.group);
     for (const s of this.world.ships) this.addShip(s);
-    this.fx.reset?.(); this.ocean.reset?.(); this.fx.setShipModels?.(this.ships); this.fx.setSubmarine?.(this.sub); this.hud.setTerrain?.(this.terrain);
+    this.fx.reset?.(); this.airfx.reset?.(); this.pendingMode = null; this.view.mode = 'menu'; this.ocean.reset?.(); this.fx.setShipModels?.(this.ships); this.fx.setSubmarine?.(this.sub); this.hud.setTerrain?.(this.terrain);
     this.view.bearing = this.world.player.heading; this.view.pitch = -2 * DEG; this.zoomTarget = this.view.zoom = 1; this.wantScope = this.world.player.depth > 5; this.scale = 1; this.paused = false; this.endT = 0; this.wet = 0; this.shake = 0; this.damageFlash = 0; this.controlYaw = this.controlPitch = 0;
     if (this.wantScope) this.sim.cmd.setScope(true);
     this.setMode(this.world.player.depth < SUB.bridgeMaxDepth ? 'bridge' : 'control', true);
@@ -109,13 +113,27 @@ class Game {
       selectScenario: (id) => { this.previewId = id; }, start: (id) => this.start(id), resume: () => this.pause(false), restart: () => this.start(this.scenario.id),
       quitToMenu: () => { this.setupMenuScene(); this.warm(); this.toMenu(); }, steerTo: (b) => this.sim?.cmd.steerTo(b), setTelegraph: (i) => this.sim?.cmd.setTelegraph(i), setDepth: (m) => this.sim?.cmd.setDepth(m),
       setVolume: (v) => { this.audio.setVolume(v); store.set('vol', v); }, setQuality: (q) => { this.quality = this.ctx.quality = q; store.set('quality', q); this.renderScale = 1; this.resize(); }, setSensitivity: (v) => { this.sens = v; store.set('sens', v); },
-      command: (n) => this.command(n), settings: { volume: store.get('vol', 0.8), quality: this.quality, sensitivity: this.sens },
+      command: (n) => this.command(n), setRepair: (k) => this.repair(k),
+      setVoices: (on) => { this.audio.setVoices?.(on); store.set('voices', on); }, setMusicVolume: (v) => { this.audio.setMusicVolume?.(v); store.set('music', v); }, settings: { voices: store.get('voices', true), music: store.get('music', 1), volume: store.get('vol', 0.8), quality: this.quality, sensitivity: this.sens },
     };
   }
+  repair(key) { // a click on the system that is already first puts the crew back on its own order
+    const c = this.sim?.cmd, p = this.world?.player; if (!c || this.state !== 'play' || this.paused) return; c.setRepair?.(p.repair?.priority === key ? null : key);
+  }
+  /** the station that fits the present depth */
+  station() { const p = this.world.player; return p.depth < SUB.bridgeMaxDepth && !p.scopeWanted ? 'bridge' : p.scopeWanted && p.scope > 0.55 && p.depth <= SUB.periscopeMaxDepth + 1.5 ? 'periscope' : 'control'; }
   command(n) {
     const c = this.sim?.cmd, p = this.world?.player; if (!c || this.state !== 'play' || this.paused) return;
     const msg = (text, kind = 'warn') => this.bus.emit('message', { text, kind });
+    if (this.view.mode === 'outside') {
+      if (n === 'periscope' && p.scopeWanted) return this.setMode(this.station()); if (n === 'fire' || n === 'lock' || n === 'unlock') return n === 'fire' ? msg('Leave the outside view to aim. Press Esc.', 'info') : undefined;
+      if (n === 'periscope' || n === 'bridge' || n === 'gun' || n === 'flak') this.setMode(this.station());
+    }
     switch (n) {
+      case 'outside': if (this.pendingMode === 'outside') break; if (this.view.mode === 'outside') this.outside.next(this.world, this.ships); else { c.manGun(false); this.setMode('outside'); } break;
+      case 'flak':
+        if (this.view.mode === 'flak') this.setMode('bridge'); else if (p.depth >= 1.2) msg('The flak gun needs a dry deck. Press X to surface.'); else { this.wantScope = false; c.setScope(false); this.force('flak'); } break;
+      case 'repair': if (this.view.mode === 'flak') c.reloadFlak?.(); else { const k = nextRepair(p); if (k || p.repair?.priority) c.setRepair?.(k); else msg('Nothing is broken.', 'info'); } break;
       case 'surface': this.wantScope = false; c.setScope(false); c.surface(); break;
       case 'periscopeDepth': this.wantScope = true; c.manGun(false); c.periscopeDepth(); break;
       case 'dive': this.wantScope = false; c.setScope(false); c.manGun(false); c.dive(); break;
@@ -123,32 +141,33 @@ class Game {
         if (this.view.mode === 'periscope' || p.scopeWanted) { this.wantScope = false; c.setScope(false); }
         else if (p.depth > SUB.periscopeMaxDepth) msg('Too deep for the periscope. Press C for periscope depth.');
         else { this.wantScope = true; c.manGun(false); c.setScope(true); } break;
-      case 'bridge': if (p.depth < SUB.bridgeMaxDepth) { this.wantScope = false; c.setScope(false); c.manGun(false); this.setMode('bridge'); } else msg('The bridge is under water. Press X to surface.'); break;
+      case 'bridge': if (p.depth < SUB.bridgeMaxDepth) { this.wantScope = false; c.setScope(false); c.manGun(false); this.force('bridge'); } else msg('The bridge is under water. Press X to surface.'); break;
       case 'gun':
         if (this.view.mode === 'gun') { c.manGun(false); this.setMode('bridge'); }
-        else if (p.depth >= 1.2) msg('The deck gun needs a dry deck. Press X to surface.'); else { this.wantScope = false; c.setScope(false); c.manGun(true); this.setMode('gun'); } break;
+        else if (p.depth >= 1.2) msg('The deck gun needs a dry deck. Press X to surface.'); else { this.wantScope = false; c.setScope(false); c.manGun(true); this.force('gun'); } break;
       case 'lock': if (p.tdc?.targetId != null && this.view.lockHeld) c.lock(null); else c.lockNearest(this.view.bearing, Math.max(4 * DEG, this.view.fov * 0.35)); break;
       case 'unlock': c.lock(null); break;
-      case 'fire': if (this.view.mode === 'gun') { c.fireGun(); } else if (this.view.mode === 'periscope' || this.view.mode === 'bridge') c.fireTorpedo({ bearing: this.view.bearing }); else msg('Raise the periscope to aim.', 'info'); break;
+      case 'fire': if (this.view.mode === 'flak') break; if (this.view.mode === 'gun') { c.fireGun(); } else if (this.view.mode === 'periscope' || this.view.mode === 'bridge') c.fireTorpedo({ bearing: this.view.bearing }); else msg('Raise the periscope to aim.', 'info'); break;
       case 'salvo': c.cycleSalvo(); break; case 'silent': c.toggleSilent(); break; case 'steerToView': c.steerTo(this.view.bearing); break;
       case 'faster': this.scale = Math.min(8, this.scale * 2); break; case 'slower': this.scale = Math.max(1, this.scale / 2); break;
       case 'chart': this.hud.toggleChart?.(); this.input.unlock(); break; case 'help': this.hud.toggleHelp?.(); break;
     }
   }
   bindInput() {
-    const map = { KeyX: 'surface', KeyC: 'periscopeDepth', KeyV: 'dive', KeyP: 'periscope', KeyB: 'bridge', KeyG: 'gun', KeyL: 'lock', Backspace: 'unlock', Space: 'fire', KeyF: 'salvo', KeyN: 'silent', KeyT: 'steerToView', Period: 'faster', Comma: 'slower', KeyM: 'chart', KeyH: 'help' };
+    const map = { KeyX: 'surface', KeyC: 'periscopeDepth', KeyV: 'dive', KeyP: 'periscope', KeyB: 'bridge', KeyG: 'gun', KeyL: 'lock', Backspace: 'unlock', Space: 'fire', KeyF: 'salvo', KeyN: 'silent', KeyT: 'steerToView', Period: 'faster', Comma: 'slower', KeyM: 'chart', KeyH: 'help', KeyO: 'outside', KeyK: 'flak', KeyR: 'repair' };
     this.input.handlers = {
       key: (k) => {
-        if (this.state !== 'play') return; if (k === 'Escape') { if (this.hud.closeOverlay?.()) return; this.pause(!this.paused); return; }
+        if (this.state !== 'play') return; if (k === 'Escape') { if (this.hud.closeOverlay?.()) return; if (this.view.mode === 'outside' && !this.paused) { this.setMode(this.station()); return; } this.pause(!this.paused); return; }
         if (this.paused) return; const c = this.sim.cmd;
         if (k === 'KeyW') c.telegraph(1); else if (k === 'KeyS') c.telegraph(-1); else if (k === 'KeyQ') c.changeDepth(-5); else if (k === 'KeyE') c.changeDepth(5);
         else if (k === 'Tab') { if (this.input.locked) this.input.unlock(); else this.input.lock(); } else if (map[k]) this.command(map[k]);
       },
-      fire: () => this.command('fire'), zoom: () => { this.zoomTarget = this.zoomTarget > 1.3 ? 1 : MAX_ZOOM[this.view.mode]; }, lock: () => {},
+      trigger: (on) => { this.trigger = on; if (!on) this.sim?.cmd.fireFlak?.(false); },
+      fire: () => { if (this.view.mode !== 'outside') this.command('fire'); }, zoom: () => { if (this.view.mode === 'outside') { this.outside.recentre(this.world); return; } this.zoomTarget = this.zoomTarget > 1.3 ? 1 : MAX_ZOOM[this.view.mode]; }, lock: () => {},
     };
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.state === 'play' && !params.has('test')) this.pause(true); });
   }
-  pause(p) { if (this.state !== 'play') return; this.paused = p; this.input.enabled = !p; if (p) this.input.unlock(); this.hud.setPaused(p); this.audio.setPaused?.(p); this.last = performance.now(); }
+  pause(p) { if (this.state !== 'play') return; this.paused = p; this.input.enabled = !p; if (p) { this.input.unlock(); this.input.trigger(false); } this.hud.setPaused(p); this.audio.setPaused?.(p); this.last = performance.now(); }
   bindBus() {
     const b = this.bus, me = () => this.world?.player, dist = (pos) => (me() ? Math.hypot(pos.x - me().x, pos.z - me().z, (pos.y || 0) + me().depth) : 1e9);
     b.on('depthChargeExplode', (e) => { const d = e.distance ?? dist(e.pos), k = clamp(1.35 - d / 130); this.shake = Math.max(this.shake, k * k * 1.3); });
@@ -156,6 +175,9 @@ class Game {
     b.on('torpedoHit', (e) => { this.shake = Math.max(this.shake, clamp(0.5 - dist(e.pos) / 5000)); this.scale = Math.min(this.scale, 1); });
     b.on('shipExplosion', (e) => { this.shake = Math.max(this.shake, clamp(0.8 - dist(e.pos) / 4500)); });
     b.on('gunFired', (e) => { if (e.ship && e.dir) e.ship.gunBearing = Math.atan2(e.dir.x, -e.dir.z); if (e.owner === 'player') { const a = this.sub?.anchors.gunMuzzle; if (a) { a.getWorldPosition(this.tmp); e.pos = { x: this.tmp.x, y: this.tmp.y, z: this.tmp.z }; } this.shake = Math.max(this.shake, 0.45); this.sub?.recoil?.(); } });
+    b.on('flakFired', (e) => { const a = this.sub?.anchors.flakMuzzle; if (a && e.pos) { a.getWorldPosition(this.tmp); e.pos.x = this.tmp.x; e.pos.y = this.tmp.y; e.pos.z = this.tmp.z; } this.sub?.flakRecoil?.(); if (this.view.mode === 'flak') this.shake = Math.max(this.shake, 0.085); });
+    b.on('bombExplode', (e) => { const k = clamp(1.3 - (e.distance ?? dist(e.pos)) / 160); this.shake = Math.max(this.shake, k * k * 1.3); }); b.on('airTorpedoHit', () => { this.shake = 1.4; });
+    b.on('aircraftSighted', () => { this.scale = 1; }); b.on('aircraftAttack', () => { this.scale = 1; });
     b.on('torpedoFired', () => { this.shake = Math.max(this.shake, 0.14); });
     b.on('rammed', () => { this.shake = 1.4; }); b.on('grounded', () => { this.shake = Math.max(this.shake, 0.6); });
     b.on('alertChanged', (e) => { if (e.to >= 2 && e.to > e.from) this.scale = 1; }); b.on('detected', () => { this.scale = 1; });
@@ -163,17 +185,25 @@ class Game {
   }
   // ------------------------------------------------------------------ views
   fadeIn() { this.fade.to = 1; this.fade.then = null; }
+  toFlak(c) { // the picture is dark now: look at the nearest plane, with the gun already on that side
+    const p = this.world.player, v = this.view; let d = 3000; v.pitch = 14 * DEG; this.held = false;
+    for (const q of this.world.aircraft || []) { const r = Math.hypot(q.x - p.x, q.z - p.z); if (q.state !== 'falling' && r < d) { d = r; v.bearing = wrap2pi(Math.atan2(q.x - p.x, -(q.z - p.z))); v.pitch = clamp(Math.atan2(q.y, r), 0, 60 * DEG); } }
+    if (p.flak) { p.flak.yaw = wrapPi(v.bearing - p.heading); p.flak.pitch = v.pitch; } c?.manFlak?.(true);
+  }
+  force(mode) { if (this.pendingMode) { this.pendingMode = null; this.fade.then = null; if (this.view.mode === mode) { this.fadeIn(); return; } } this.setMode(mode); }
   setMode(mode, now) {
     if (this.view.mode === mode || this.pendingMode === mode) return; const apply = () => {
-      const prev = this.view.mode; this.view.mode = mode; this.pendingMode = null; this.zoomTarget = this.view.zoom = 1; this.sub?.setView?.(mode); this.sim?.cmd.manGun(mode === 'gun');
+      const prev = this.view.mode; this.view.mode = mode; this.pendingMode = null; this.zoomTarget = this.view.zoom = 1; this.sub?.setView?.(mode); const c = this.sim?.cmd; if (mode !== 'flak') c?.manFlak?.(false); c?.manGun(mode === 'gun'); if (mode === 'flak') this.toFlak(c);
+      if (mode === 'outside') { this.backBearing = this.view.bearing; this.outside.enter(this.world); } else if (prev === 'outside') { this.view.bearing = this.backBearing ?? this.view.bearing; this.view.pitch = 0; }
       if (mode === 'control' || prev === 'control') { this.controlYaw = this.controlPitch = 0; } if (mode === 'gun' && prev !== 'gun') this.view.pitch = 1 * DEG;
-      if (mode === 'periscope' && this.view.pitch < -8 * DEG) this.view.pitch = 0; if (mode === 'bridge' || mode === 'periscope') this.view.pitch = clamp(this.view.pitch, -6 * DEG, 6 * DEG); this.fadeIn();
+      if (mode === 'periscope' && this.view.pitch < -8 * DEG) this.view.pitch = 0; if (mode === 'bridge' || mode === 'periscope') this.view.pitch = clamp(this.view.pitch, -6 * DEG, 6 * DEG); this.fadeIn(); this.bus.emit('viewChanged', { mode });
     };
     if (now) return apply(); this.pendingMode = mode; this.fade.to = 0; this.fade.then = apply;
   }
   autoMode() {
     const p = this.world.player, m = this.pendingMode || this.view.mode, c = this.sim.cmd;
     if (m === 'gun' && p.depth > 1.2) { c.manGun(false); this.setMode(p.depth < SUB.bridgeMaxDepth ? 'bridge' : 'control'); return; }
+    if (m === 'flak' && p.depth > 1.2) { c.manFlak?.(false); this.setMode(p.depth < SUB.bridgeMaxDepth ? 'bridge' : 'control'); return; }
     if (this.wantScope && !p.scopeWanted && p.depth <= SUB.periscopeMaxDepth && p.depth > 6 && p.vy > -1.2) c.setScope(true);
     const scopeUsable = p.scopeWanted && p.scope > 0.55 && p.depth <= SUB.periscopeMaxDepth + 1.5;
     if (m === 'bridge') { if (p.depth > SUB.bridgeMaxDepth) this.setMode('control'); else if (scopeUsable) this.setMode('periscope'); }
@@ -185,11 +215,13 @@ class Game {
     const kx = i.axis('ArrowLeft', 'ArrowRight') * dt * 0.7 * Math.min(1, v.fov / (50 * DEG)), ky = i.axis('ArrowDown', 'ArrowUp') * dt * 0.5 * Math.min(1, v.fov / (50 * DEG));
     const dx = m.dx * sens + kx, dy = -m.dy * sens + ky;
     if (v.mode === 'control') { this.controlYaw = clamp(this.controlYaw + dx, -1.75, 1.75); this.controlPitch = clamp(this.controlPitch + dy, -0.7, 0.7); }
-    else { v.bearing = wrap2pi(v.bearing + dx); const lim = { periscope: [-12, 20], bridge: [-65, 70], gun: [-6, 25] }[v.mode] || [-60, 60]; v.pitch = clamp(v.pitch + dy, lim[0] * DEG, lim[1] * DEG); }
-    if (m.wheel) this.zoomTarget = clamp(this.zoomTarget * Math.exp(-m.wheel * 0.16), 1, MAX_ZOOM[v.mode]);
+    else if (v.mode === 'outside') this.outside.look(m.dx * 0.0032 * this.sens + kx * 1.6, -m.dy * 0.0026 * this.sens + ky * 1.6, m.wheel);
+    else { v.bearing = wrap2pi(v.bearing + dx); const lim = { periscope: [-12, 20], bridge: [-65, 70], gun: [-6, 25], flak: [-5, 80] }[v.mode] || [-60, 60]; v.pitch = clamp(v.pitch + dy, lim[0] * DEG, lim[1] * DEG); }
+    if (m.wheel && v.mode !== 'outside') this.zoomTarget = clamp(this.zoomTarget * Math.exp(-m.wheel * 0.16), 1, MAX_ZOOM[v.mode]);
     v.zoom = damp(v.zoom, this.zoomTarget, 9, dt);
     const ad = i.axis('KeyA', 'KeyD'); if (ad !== 0) { c.setRudder(ad); this.steering = true; } else if (this.steering) { c.setRudder(0); this.steering = false; }
     if (v.mode === 'gun') c.aimGun(v.bearing, v.pitch);
+    if (v.mode === 'flak') { c.aimFlak?.(v.bearing, v.pitch); if (this.held !== !!this.trigger) { this.held = !!this.trigger; c.fireFlak?.(this.held); } }
     v.binoculars = v.mode === 'bridge' && v.zoom > 1.6;
   }
   project(x, y, z) { const p = this.tmp.set(x, y, z).project(this.camera); const o = this._pr || (this._pr = {}); o.x = (p.x * 0.5 + 0.5) * innerWidth; o.y = (0.5 - p.y * 0.5) * innerHeight; o.visible = p.z < 1 && Math.abs(p.x) < 1.1 && Math.abs(p.y) < 1.1; return o; }
@@ -199,15 +231,18 @@ class Game {
     if (v.mode === 'menu') { // slow drift around the surfaced boat
       const s = this.sub.group.position, an = 2.55 + Math.sin(t * 0.03) * 0.22; cam.position.set(s.x + Math.sin(an) * 46, 0, s.z - Math.cos(an) * 46);
       cam.position.y = Math.max(this.waves.heightAt(cam.position.x, cam.position.z) + 1.1, 2.6 + Math.sin(t * 0.11) * 0.5); cam.up.set(0, 1, 0); cam.lookAt(s.x + Math.sin(an - 1.57) * -15, -1.8, s.z - Math.cos(an - 1.57) * -15); cam.rotateZ(Math.sin(t * 0.4) * 0.008); v.bearing = 0;
+    } else if (v.mode === 'outside') {
+      this.sub.group.updateMatrixWorld(true); if (this.outside.update(dt, this.world, this.sub, this.ships, cam, this.terrain?.isOpenSea ? null : this.terrain) && this.state === 'play') { this.fade.v = 0; this.fadeIn(); }
+      cam.getWorldDirection(this.tmp); v.bearing = wrap2pi(Math.atan2(this.tmp.x, -this.tmp.z)); v.pitch = Math.asin(clamp(this.tmp.y, -1, 1));
     } else {
-      const anchor = v.mode === 'gun' ? a.gunEye : v.mode === 'periscope' ? a.scopeEye : a.bridgeEye; this.sub.group.updateMatrixWorld(true); anchor.getWorldPosition(this.eye); cam.position.copy(this.eye);
-      const k = v.mode === 'periscope' ? 0.3 : 0.4, rel = v.bearing - p.heading, gp = this.sub.group.rotation.x, gr = this.sub.group.rotation.z; // keep part of the boat's motion in the view
+      const anchor = v.mode === 'gun' ? a.gunEye : v.mode === 'flak' ? a.flakEye : v.mode === 'periscope' ? a.scopeEye : a.bridgeEye; this.sub.group.updateMatrixWorld(true); anchor.getWorldPosition(this.eye); cam.position.copy(this.eye);
+      const k = v.mode === 'flak' ? 0 : v.mode === 'periscope' ? 0.3 : 0.4, rel = v.bearing - p.heading, gp = this.sub.group.rotation.x, gr = this.sub.group.rotation.z; // keep part of the boat's motion in the view
       const pitch = (gp * Math.cos(rel) + gr * Math.sin(rel)) * k, roll = (gr * Math.cos(rel) - gp * Math.sin(rel)) * k * (v.zoom > 2 ? 0.4 : 1);
       cam.rotation.set(v.pitch + pitch * (v.zoom > 2 ? 0.25 : 1), -v.bearing, roll);
     }
     if (this.shake > 0.002) { const s = this.shake, n = (f, o) => Math.sin(t * f + o) * Math.sin(t * f * 0.37 + o * 2.1), z = 1 / Math.sqrt(v.zoom); cam.rotateX(n(47, 1) * 0.022 * s * z); cam.rotateY(n(53, 4) * 0.018 * s * z); cam.rotateZ(n(41, 7) * 0.03 * s); cam.position.y += n(61, 3) * 0.06 * s; }
     this.shake *= Math.exp(-dt * 2.2);
-    cam.fov = v.fov / DEG; cam.near = v.mode === 'periscope' ? 1.2 : v.mode === 'menu' ? 1 : 0.28; cam.updateProjectionMatrix(); cam.updateMatrixWorld(true);
+    v.eyeX = cam.position.x; v.eyeY = cam.position.y; v.eyeZ = cam.position.z; cam.fov = v.fov / DEG; cam.near = v.mode === 'periscope' ? 1.2 : v.mode === 'menu' ? 1 : v.mode === 'outside' ? 0.5 : v.mode === 'flak' ? 0.14 : 0.28; OutsideCamera.fog(this.env, v.mode === 'outside'); cam.updateProjectionMatrix(); cam.updateMatrixWorld(true);
     const under = cam.position.y < this.waves.heightAt(cam.position.x, cam.position.z) - 0.05; this.env.uniforms.uCamUnder.value = under ? 1 : 0;
     if (under) this.wet = 1; else this.wet = Math.max(0, this.wet - dt * 0.3); this.under = under;
   }
@@ -221,13 +256,17 @@ class Game {
     } else { w.t += dt; w.player.x += Math.sin(w.player.heading) * w.player.speed * dt; w.player.z -= Math.cos(w.player.heading) * w.player.speed * dt; for (const s of w.ships) { s.x += Math.sin(s.heading) * s.speed * dt; s.z -= Math.cos(s.heading) * s.speed * dt; } }
     this.view.timeScale = this.scale; this.view.paused = this.paused;
     this.sub.update(sdt, w.player); this.placeCamera(dt);
+    if (this.land && this.terrain?.isOpenSea) this.land.group.visible = !this.under;
+    const out = this.view.mode === 'outside' && this.state !== 'menu'; this.fish.update(sdt, w, out);
     for (const m of this.ships.values()) m.live = false;
-    for (const s of w.ships) { const m = this.ships.get(s.id); if (!m) continue; m.live = true; m.update(sdt, s); }
+    for (const s of w.ships) { const m = this.ships.get(s.id); if (!m) continue; m.live = true; m.update(sdt, s); if (out && !s.sink && !this.known(s)) m.group.visible = false; }
     for (const m of this.ships.values()) if (!m.live) m.group.visible = false; // deep wrecks leave the list
-    this.land?.update(sdt, w); this.fx.update(sdt, w); this.focus = this.focus || new THREE.Vector3(); this.focus.copy(this.sub.group.position); this.atmo.update(sdt, w, this.focus); this.ocean.update(sdt, w);
+    this.land?.update(sdt, w); this.fx.update(sdt, w); this.airfx.update(sdt, w); this.focus = this.focus || new THREE.Vector3(); this.focus.copy(out ? this.outside.f : this.sub.group.position); this.atmo.update(sdt, w, this.focus); this.ocean.update(sdt, w);
     if (this.view.mode === 'control') { const cv = this._cv || (this._cv = {}); Object.assign(cv, this.view, { bearing: wrap2pi(w.player.heading + this.controlYaw), pitch: this.controlPitch }); this.interior.update(dt, w, cv); }
     this.damageFlash *= Math.exp(-dt * 1.6);
   }
+  /** the outside camera shows only ships that the crew knows, or a hull right in front of it */
+  known(s) { for (const c of this.world.contacts) if (c.shipId === s.id) return true; const c = this.camera.position; return (s.x - c.x) ** 2 + (s.z - c.z) ** 2 < 62500; }
   frame(t) { // t: display time of the frame; steadier than the clock, so motion does not judder
     const now = t || performance.now(), raw = Math.max(0, (now - this.last) / 1000), dt = Math.min(0.1, raw); this.last = now;
     const f = this.fade; f.v = f.to > f.v ? Math.min(1, f.v + dt * 2.6) : Math.max(0, f.v - dt * 5); if (f.v <= 0 && f.then) { const g = f.then; f.then = null; g(); }
@@ -236,7 +275,7 @@ class Game {
   }
   draw() {
     const v = this.view, ctl = v.mode === 'control' && this.state !== 'menu'; this.renderer.info.reset();
-    const P = this._pp || (this._pp = {}); P.scope = v.mode === 'periscope' ? 1 : 0; P.wet = ctl ? 0 : v.mode === 'periscope' ? smoothstep(0, 1, this.wet) : 0; P.damage = this.damageFlash; P.fade = this.fade.v; P.under = !ctl && this.under ? 1 : 0; P.night = ctl ? 0 : this.env.uniforms.uNight.value; P.exposure = ctl ? this.interior.exposure || 1 : this.env.exposure; P.blur = this.paused ? 0.6 : 0; P.grain = ctl || P.night > 0.5 ? 0.022 : 0.014;
+    const P = this._pp || (this._pp = {}); P.scope = v.mode === 'periscope' ? 1 : 0; P.wet = ctl ? 0 : v.mode === 'periscope' ? Math.max(smoothstep(0, 1, this.wet), 0.95 * (1 - (this.world.player.systems?.periscope ?? 1))) : v.mode === 'outside' && !this.under ? 0.45 * smoothstep(0.3, 1, this.wet) : 0; P.damage = this.damageFlash; P.fade = this.fade.v; P.under = !ctl && this.under ? 1 : 0; P.night = ctl ? 0 : this.env.uniforms.uNight.value; P.exposure = ctl ? this.interior.exposure || 1 : this.env.exposure; if (v.mode === 'outside' && P.under) P.exposure *= OutsideCamera.exposure(this.env, -this.camera.position.y); P.blur = this.paused ? 0.6 : 0; P.grain = ctl || P.night > 0.5 ? 0.022 : 0.014;
     if (ctl) this.post.render(this.interior.scene, this.interior.camera, this.time, P); else this.post.render(this.scene, this.camera, this.time, P);
   }
   autoScale(raw) { // drop the resolution when the machine cannot hold ~45 fps

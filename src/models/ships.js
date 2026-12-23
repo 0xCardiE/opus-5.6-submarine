@@ -7,6 +7,7 @@ import { makeShipMaterial, makeShipDepth, makeLineMaterial, shipUniforms } from 
 import { carrier, battleship } from './ships/capital.js';
 import { cargo, cargoLarge, tanker, liner } from './ships/merchants.js';
 import { destroyer, corvette, patrol } from './ships/escorts.js';
+import { partsOf } from '../sim/structure.js';
 const BUILD = { carrier, battleship, liner, tanker, cargo, cargo_large: cargoLarge, destroyer, corvette, patrol };
 const WAR = { carrier: 1, battleship: 1, destroyer: 1, corvette: 1, patrol: 1 };
 const FLAG = { uk: 0, jp: 1, it: 2, us: 3 };
@@ -46,19 +47,42 @@ export function createShip(type, nation = 'uk', ctx, opts = {}) {
   const wear0 = opts.rust ?? ({ carrier: 0.28, battleship: 0.22, liner: 0.35, destroyer: 0.32, corvette: 0.6, patrol: 0.6 }[type] ?? 0.6 + 0.35 * seed); U.uWear.value.set(wear0, WAR[type] ? 0.5 : 0.7, 0, 0);
   const group = new THREE.Group(); group.rotation.order = 'YXZ'; group.name = `ship:${type}:${nation}`;
   const cutB = { uCut: { value: new THREE.Vector3(1, 0, 1 + seed * 5) } }; U.uCut.value.z = 1 + seed * 5;
-  const depth = makeShipDepth(U), mats = [makeShipMaterial(env, waves, U), makeLineMaterial(env, U, {}, res)]; let matsB = null;
-  const half = (m, ml) => { const h = new THREE.Group(), a = new THREE.Mesh(hi.geo, m), l = new THREE.Mesh(hi.lines, ml); a.customDepthMaterial = depth; a.receiveShadow = true; l.renderOrder = 2; h.add(a, l); h.userData = { a, l }; return h; };
+  const depth = makeShipDepth(U), depthB = makeShipDepth(U, cutB), mats = [makeShipMaterial(env, waves, U), makeLineMaterial(env, U, {}, res)]; let matsB = null;
+  const half = (m, ml, dm = depth) => { const h = new THREE.Group(), a = new THREE.Mesh(hi.geo, m), l = new THREE.Mesh(hi.lines, ml); a.customDepthMaterial = dm; a.receiveShadow = true; l.renderOrder = 2; h.add(a, l); h.userData = { a, l }; return h; };
   const A = half(mats[0], mats[1]); group.add(A); let B = null; // B = stern half, created when the hull breaks
   group.userData.anchors = hi.anchors; group.userData.type = type; group.userData.length = D.length;
   const st = { y: 0, pitch: 0, roll: 0, heel: 0, h: null, init: false, trav: hi.pivots.map(() => 0), dmgN: -1, lod: 1, shadow: null, list: 0, trim: 0 };
-  const pose = {};
+  const pose = {}, sim = partsOf({ type, nation }), key = (p) => { let b = null; for (const q of sim) if (q.key.replace(/\d+$/, '') === p.base && (!b || Math.abs(q.f + p.z) < Math.abs(b.f + p.z))) b = q; return b?.key; };
+  const parts = hi.parts.map((p, i) => ({ p, i: i + 1, key: p.links ? null : key(p), down: false, a: 0, v: 0, q: 1, vq: 0, t: 0, side: 1, skew: (hash(p.base + i + seed) - 0.5) * 0.7 }));
+  group.userData.frame = (fwd, out) => { const h = B && fwd < U.uCut.value.y * -1 ? B : A; h.updateWorldMatrix(true, false); return out.copy(h.matrixWorld); }; // where a point of the hull is, also when she has broken in two
+  group.userData.funnelKeys = parts.filter((e) => e.p.base === 'funnel').map((e) => e.key); group.userData.funnelFoot = parts.filter((e) => e.p.base === 'funnel').map((e) => new THREE.Vector3(e.p.x, e.p.y, e.p.z));
+  /** masts and funnels topple about their feet like a falling pole, bridges fold down on themselves, wires follow their mast. The list of the ship helps or slows the fall */
+  function collapse(dt, s) {
+    const H = s.parts; if (!H) return; const lean = (s.sink?.list ?? s.ai?.list ?? 0) + st.roll;
+    for (const e of parts) {
+      const p = e.p; let h = 1; if (p.links) { for (const j of p.links) if (parts[j].down) h = 0; } else h = H[e.key] ?? 1;
+      if (h <= 0 && !e.down) { e.down = true; e.side = s.falls?.[e.key]?.side || (lean < 0 ? -1 : 1); e.a = Math.abs(e.a); e.v = 0.1; }
+      if (!e.down && h >= 1) continue; let a = 0, drop = 0;
+      if (!e.down) { e.a = damp(e.a, (1 - h) * 0.055, 1.2, dt); e.side = s.falls?.[e.key]?.side || (e.skew < 0 ? -1 : 1); a = e.a; } // shaken, not down yet
+      else if (e.settled) continue;
+      else if (p.links) { e.vq += dt * 2.2; e.q = Math.max(0.004, e.q - e.vq * dt); if (e.q <= 0.004) e.settled = true; }
+      else if (p.base === 'bridge') { e.vq += dt * 0.9; e.q = Math.max(0.4, e.q - e.vq * dt); e.a = 0.13 * (1 - e.q) / 0.6; a = e.a; if (e.q <= 0.4) e.settled = true; }
+      else { const rest = p.base === 'funnel' ? 1.62 : 1.5, n = Math.ceil(dt / 0.02), g = 14.7 / Math.max(5, p.h); for (let i = 0; i < n; i++) { const d = dt / n; e.v += g * Math.sin(Math.max(0.1, e.a + lean * e.side * 0.8)) * d; e.v *= 1 - 0.12 * d; e.a += e.v * d; if (e.a > rest) { e.a = rest; e.v = e.v > 0.22 ? -e.v * 0.2 : 0; if (!e.v) e.settled = true; } }
+        a = e.a; e.q = 1 - 0.1 * smoothstep(0.9, 1.5, a); }
+      const k = e.skew * e.side, A = U.uPrtA.value[e.i], B = U.uPrtB.value[e.i], sh = p.base === 'funnel' && e.down ? e.side * p.r : 0; // a funnel rolls over its lower edge
+      A.set(p.x + sh, p.y, p.z, -e.side * a); B.set(p.links ? 0 : Math.sin(k), Math.cos(k), e.q, drop);
+    }
+  }
+  function soot(dt, s) { // blackened paint grows round the seats of fire and stays
+    const F = s.fires; if (!F) return; for (let i = 0; i < F.length && i < 5; i++) { const v = U.uBurn.value[i], f = F[i]; v.set(f.right, f.up, -f.fwd, Math.min(1, v.w + dt * 0.03 * Math.min(1, (s.fire || 0) * 1.6))); }
+  }
   function lod(state) {
     ctx.renderer.getDrawingBufferSize(res.value); const cam = ctx.camera, e = cam.matrixWorld.elements; _c.set(e[12], e[13], e[14]); const dist = Math.max(5, _c.distanceTo(group.position) - D.length * 0.4), ppm = res.value.y * cam.projectionMatrix.elements[5] * 0.5 / dist; // pixels per metre at the ship
     const k = ctx.quality === 'low' ? 2 : 1, want = st.lod ? (ppm > 1.5 * k ? 1 : 0) : (ppm > 1.9 * k ? 1 : 0); if (want !== st.lod || !st.init) { st.lod = want; const g = want ? hi : lo; for (const h of [A, B]) if (h) { h.userData.a.geometry = g.geo; h.userData.l.geometry = g.lines; } }
     const near = dist < (ctx.quality === 'high' ? 700 : 350); if (near !== st.shadow) { st.shadow = near; for (const h of [A, B]) if (h) h.userData.a.castShadow = near; } const lv = ppm > 0.35; A.userData.l.visible = lv; if (B) B.userData.l.visible = lv;
   }
   function split(state) {
-    if (!B) { matsB = [makeShipMaterial(env, waves, U, cutB), makeLineMaterial(env, U, cutB, res)]; B = half(matsB[0], matsB[1]); group.add(B); B.userData.a.castShadow = !!st.shadow; const g = st.lod ? hi : lo; B.userData.a.geometry = g.geo; B.userData.l.geometry = g.lines;
+    if (!B) { matsB = [makeShipMaterial(env, waves, U, cutB), makeLineMaterial(env, U, cutB, res)]; B = half(matsB[0], matsB[1], depthB); group.add(B); B.userData.a.castShadow = !!st.shadow; const g = st.lod ? hi : lo; B.userData.a.geometry = g.geo; B.userData.l.geometry = g.lines;
       let bz = 0, best = 0; for (const e of state.damage || []) if (e.size > best && Math.abs(e.fwd) < D.length * 0.3) { best = e.size; bz = -e.fwd; } st.bz = bz; U.uCut.value.x = 1; U.uCut.value.y = bz; cutB.uCut.value.x = -1; cutB.uCut.value.y = bz; }
     // each half pivots about the keel at the break: broken ends go down first, bow and stern rise
     const p = clamp(state.sink.progress ?? 0), a = 0.05 * smoothstep(0, 0.05, p) + 0.62 * smoothstep(0.05, 0.95, p) ** 1.4, z = st.bz, gap = 0.6 + 5 * smoothstep(0, 0.4, p), py = -D.draft * 0.6;
@@ -66,7 +90,7 @@ export function createShip(type, nation = 'uk', ctx, opts = {}) {
   }
   function damageUniforms(s) {
     const L = s.damage || []; if (L.length === st.dmgN) return; st.dmgN = L.length; const list = L.length > 8 ? [...L].sort((a, b) => b.size - a.size).slice(0, 8) : L; const hull = hi.hull;
-    list.forEach((e, i) => { const torp = e.size > 0.45, r = torp ? 2.2 + 3.6 * e.size : 0.55 + 1.6 * e.size, f = clamp(e.fwd, -D.length * 0.49, D.length * 0.49), h = hash(f.toFixed(2) + i), y = torp ? -0.8 - h * 1.2 : 1.5 + h * (D.freeboard + (h > 0.5 ? 5 : 0)); let b = 0; try { b = hull.hb(f, Math.min(y, D.freeboard)); } catch { b = D.beam / 2; } U.uDmg.value[i].set((e.right >= 0 ? 1 : -1) * Math.min(b, D.beam / 2) * (y > D.freeboard ? 0.6 : 1), y, -f, r); }); U.uNumDmg.value = list.length;
+    list.forEach((e, i) => { const torp = e.size > 0.45, r = torp ? 2.2 + 3.6 * e.size : 0.55 + 1.6 * e.size, f = clamp(e.fwd, -D.length * 0.49, D.length * 0.49), h = hash(f.toFixed(2) + i), y = torp ? -0.6 - h * 1.1 : e.up !== undefined ? Math.max(0.8, e.up) : 1.5 + h * (D.freeboard + (h > 0.5 ? 5 : 0)); let b = 0; try { b = hull.hb(f, Math.min(y, D.freeboard)); } catch { b = D.beam / 2; } U.uDmg.value[i].set((e.right >= 0 ? 1 : -1) * Math.min(b, D.beam / 2) * (y > D.freeboard ? 0.6 : 1), y, -f, r); }); U.uNumDmg.value = list.length;
   }
   function turrets(dt, s) {
     const T = U.uTur.value, h = s?.heading || 0; hi.pivots.forEach((p, i) => { let want = 0; if (s && s.gunBearing !== undefined && s.gunBearing !== null && !s.sink) { const lim = p.kind === 'tube' ? 0 : Math.abs(Math.abs(p.rest) - Math.PI / 2) < 0.1 ? 1.35 : 2.45; want = clamp(wrapPi(s.gunBearing - h - p.rest), -lim, lim); }
@@ -78,13 +102,17 @@ export function createShip(type, nation = 'uk', ctx, opts = {}) {
     const dh = st.h === null || dt <= 0 ? 0 : wrapPi(s.heading - st.h) / dt; st.h = s.heading; const lam = st.init ? 1 : 1e6, t60 = clamp(70 / D.length, 0.35, 2);
     st.heel = damp(st.heel, clamp(-dh * spd * (s.type === 'destroyer' ? 0.35 : 0.2), -0.16, 0.16), 0.6, dt); // heels outward in a turn
     st.y = damp(st.y, pose.y, 2.2 * t60 * lam, Math.max(dt, 1e-3)); st.pitch = damp(st.pitch, pose.pitch, 1.6 * t60 * lam, Math.max(dt, 1e-3)); st.roll = damp(st.roll, pose.roll, 1.3 * t60 * lam, Math.max(dt, 1e-3));
-    const k = s.sink; let y = st.y, list = 0, trim = 0; if (k) { const calm = 1 - 0.8 * clamp(k.progress || 0); y = st.y * calm + (k.y || 0); list = k.list || 0; trim = k.trim || 0; } else if (s.ai) { list = s.ai.list || 0; trim = s.ai.trim || 0; }
+    const k = s.sink; let y = st.y, list = 0, trim = 0; if (k) { const calm = 1 - 0.8 * clamp(k.progress || 0); y = st.y * calm + (k.y || 0); list = k.list || 0; trim = k.trim || 0; } 
+    if (k && s.state === 'sunk' && !k.resting) { st.fv = Math.min(5.5, (st.fv || 1.5) + dt * 0.5); st.fall = (st.fall || 0) + st.fv * dt; y -= st.fall; trim *= 1 + Math.min(0.25, st.fall * 0.004); } // the wreck goes on down for a camera that follows it
+    else if (!k && s.ai) { list = s.ai.list || 0; trim = s.ai.trim || 0; }
     group.position.set(s.x, y, s.z); group.rotation.set(st.pitch + trim, -s.heading, -(st.roll + st.heel + list));
-    if (k?.broken) split(s); damageUniforms(s); turrets(dt, s);
+    if (k?.broken) split(s); damageUniforms(s); turrets(dt, s); collapse(dt, s); soot(dt, s);
     const w = U.uWear.value; w.w = damp(w.w, s.fire || 0, 1.5, dt); w.z = (s.anchored && !k && env.uniforms.uNight.value > 0.3 ? (opts.lights ?? 0.8) : (opts.lights ?? 0)) * (k ? 0 : 1); U.uLens.value = s.light?.on ? 14 : 0;
     lod(s); st.init = true;
   }
   update(0, null); st.init = false;
-  return { group, update, type, nation, anchors: hi.anchors, dims: D, dispose() { group.removeFromParent(); mats[0].dispose(); mats[1].dispose(); matsB?.forEach((m) => m.dispose()); depth.dispose(); } };
+  return { group, update, fall: () => -(st.fall || 0), type, nation, anchors: hi.anchors, dims: D, dispose() { group.removeFromParent(); mats[0].dispose(); mats[1].dispose(); matsB?.forEach((m) => m.dispose()); depth.dispose(); depthB.dispose(); } };
 }
 export function shipStats(type, nation) { const h = model(type, nation, 1), l = model(type, nation, 0); return { hi: h.tris, lo: l.tris, lines: h.lines.index.count / 6, linesLo: l.lines.index.count / 6, pivots: h.pivots.length }; }
+/** the parts of both levels of detail with the key the simulation uses, for tests */
+export function shipParts(type, nation) { const sim = partsOf({ type, nation }), f = (q) => model(type, nation, q).parts.map((p) => { if (p.links) return 'wire' + p.links.join('+'); let b = null; for (const e of sim) if (e.key.replace(/\d+$/, '') === p.base && (!b || Math.abs(e.f + p.z) < Math.abs(b.f + p.z))) b = e; return `${b?.key}@${Math.round(-p.z)},${p.y.toFixed(1)} (${b ? b.f + ',' + b.y0 : 'none'})`; }); const a = f(1), b = f(0); return { parts: a, same: a.join() === b.join() }; }

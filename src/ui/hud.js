@@ -7,10 +7,13 @@ import { Optics, firingAdvice, targetContact } from './scope.js';
 import { Chart } from './chart.js';
 import { Screens } from './screens.js';
 import { dims } from './silhouettes.js';
+import { airAlarm } from './sky.js';
+const SYS = { engines: 'Engines', batteries: 'Battery', periscope: 'Periscope', tubes: 'Tubes', pumps: 'Pumps', flak: 'Flak gun' };
 const ALERT = ['UNDETECTED', 'SUSPICIOUS', 'HUNTED', 'UNDER ATTACK'], ACOL = ['#a6eda2', '#f3cf6a', '#f1933f', '#f0512f'];
 const BY = { lookout: 'Lookouts search the sea', searchlight: 'Searchlight', radar: 'Radar contact', hydrophone: 'They hear our screws', sonar: 'Sonar on our hull', 'torpedo wake': 'Torpedo wake seen' };
+const SKY = ['The enemy does not know we are here', 'Watch the sky', 'Aircraft search for us', 'Aircraft attack'];
 const IDLE = ['The enemy does not know we are here', 'An escort turns to look', 'Escorts search for us', 'Evade now'];
-const ORDERS = [['surface', 'X', 'Surface'], ['periscopeDepth', 'C', 'Scope depth'], ['dive', 'V', 'Deep'], ['periscope', 'P', 'Scope'], ['silent', 'N', 'Silent'], ['chart', 'M', 'Chart']];
+const ORDERS = [['surface', 'X', 'Surface'], ['periscopeDepth', 'C', 'Scope depth'], ['dive', 'V', 'Deep'], ['periscope', 'P', 'Scope'], ['silent', 'N', 'Silent'], ['chart', 'M', 'Chart'], ['gun', 'G', 'Gun'], ['flak', 'K', 'Flak'], ['outside', 'O', 'Outside']];
 
 class Eye { // an eye that opens as the enemy comes closer to seeing us, or an ear when he listens
   constructor() { this.s = new Surface('sk-eye'); this.el = this.s.el; this.v = 0; this.t = 0; }
@@ -39,6 +42,14 @@ export function createHUD(root, { bus, actions = {} } = {}) {
   // top
   const obj = el('section', 'sk-obj', '<h2>Orders</h2><ul></ul>', game), ul = obj.lastChild; const det = el('section', 'sk-det', '', game), eye = new Eye(); const dt0 = el('div', 'sk-det-t', '<strong role="status"></strong><span></span><div class="sk-time"><button tabindex="-1" aria-label="Slower">&#9666;</button><b></b><button tabindex="-1" aria-label="Faster">&#9656;</button></div>', det); det.append(eye.el); const dS = dt0.children[0], dB = dt0.children[1], tB = dt0.querySelector('b'), [b1, b2] = dt0.querySelectorAll('button'); b1.onclick = () => { cmd('slower'); b1.blur(); }; b2.onclick = () => { cmd('faster'); b2.blur(); };
   const log = el('div', 'sk-log', '', game); log.setAttribute('role', 'log'); for (const e of [sonar.el, tele.el, depth.el, keys, dt0.lastChild]) { swallow(e); e.classList.add('sk-hit'); }
+  // damage and repair, only while something is broken; warning of bombs; the small caption of the outside camera
+  const dmg = el('section', 'sk-dmg', '<h2>Damage <kbd>R</kbd></h2>', game), rows = {}; dmg.hidden = true; swallow(dmg); dmg.classList.add('sk-hit'); for (const k of Object.keys(SYS)) { const b = el('button', '', `<span>${SYS[k]}</span><i><u></u></i><em></em>`, dmg); b.tabIndex = -1; b.hidden = true; b.onclick = () => { bus?.emit('ui', { action: 'repair' }); actions.setRepair?.(k); b.blur(); }; rows[k] = { b, bar: b.querySelector('u'), e: b.querySelector('em') }; }
+  const alarm = el('div', 'sk-alarm', '<strong role="alert"></strong><span></span>', game); alarm.hidden = true;
+  const cine = el('section', 'sk-cine', '<p class="sk-cap"><b></b><span><kbd>O</kbd> next view <kbd>Esc</kbd> back</span></p><p class="sk-num"><span></span><span></span><span></span></p>', game), cap = cine.querySelector('.sk-cap b'), nums = cine.querySelectorAll('.sk-num span');
+  function damage(p) {
+    const h = p.systems; let any = false; if (h) for (const k in rows) { const v = h[k] ?? 1, r = rows[k], bad = v < .995; if (r.b.hidden === bad) r.b.hidden = !bad; if (!bad) continue; any = true; const job = p.repair?.job === k, w = Math.round(v * 100) + '%'; if (r.w !== w) { r.w = w; r.bar.style.width = w; } cls(r.b, 'low', v < .35); cls(r.b, 'job', job); cls(r.b, 'first', p.repair?.priority === k); put(r.e, job ? 'Repair' : v < .2 ? 'Out' : p.repair?.priority === k ? 'First' : ''); } if (dmg.hidden === any) dmg.hidden = !any;
+  }
+  function cinema(world, v) { const p = world.player; put(cap, v.outside?.name || ''); put(nums[0], p.depth < 1.2 ? 'Surface' : `${Math.round(p.depth)} m`); put(nums[1], `${Math.abs(p.speed / KN).toFixed(1)} kn`); put(nums[2], pad3(p.heading) + '°' + (v.timeScale > 1 ? `   ×${v.timeScale}` : '')); }
   let chart, screens, inGame = false, U = 1, W = 0, H = 0, mode = '', acc = 1, tick = 0, last = null; const lines = [];
   const changed = () => { root.classList.toggle('sk-covered', !!screens?.base); };
   chart = new Chart(root, (b) => { bus?.emit('ui', { action: 'steer' }); actions.steerTo?.(b); });
@@ -57,9 +68,10 @@ export function createHUD(root, { bus, actions = {} } = {}) {
       const ship = world.ships.find((q) => q.id === c.shipId), known = !!c.type, aob = wrapPi(c.bearing + Math.PI - (c.heading || 0)), adv = L && firingAdvice(world); put(tn, !L ? `Nearest: ${known ? dims(c.type).label : 'unknown'}` : known ? ship?.name || dims(c.type).label : 'Unknown vessel'); put(te, !L ? 'Lock  L' : adv.turn ? adv.text : known && ship?.name ? dims(c.type).label : c.source === 'hydrophone' ? 'Hydrophone' : ''); cls(te, 'warn', L && adv.turn);
       put(td[0], `${pad3(c.bearing)}°`); put(td[1], c.range ? `${(Math.round(c.range / 50) * 50).toLocaleString('en-US')} m` : '?'); put(td[2], pad3(c.heading || 0) + '°'); put(td[3], `${(c.speed / KN || 0).toFixed(0)} kn`); put(td[4], `${Math.round(Math.abs(aob) / DEG)}° ${aob > 0 ? 'R' : 'L'}`); td[4].style.color = aob > 0 ? '#9fe0a2' : '#f59a80';
     } else { put(tn, 'No contact'); put(te, 'Sea is quiet'); }
-    const a = world.alert || 0; put(dS, ALERT[a]); det.style.setProperty('--c', ACOL[a]); put(dB, (a || world.detection > .25) && world.detectedBy ? BY[world.detectedBy] || world.detectedBy : IDLE[a]); put(tB, `Time ×${view.timeScale || 1}`); cls(dt0, 'fast', view.timeScale > 1);
+    const a = world.alert || 0; put(dS, ALERT[a]); det.style.setProperty('--c', ACOL[a]); put(dB, !world.ships.length ? SKY[a] : (a || world.detection > .25) && world.detectedBy ? BY[world.detectedBy] || world.detectedBy : IDLE[a]); put(tB, `Time ×${view.timeScale || 1}`); cls(dt0, 'fast', view.timeScale > 1);
     const sig = world.objectives.map(objKey).join('|'); if (sig !== objSig) { objSig = sig; ul.replaceChildren(); for (const q of world.objectives) { const li = el('li', q.state + (q.optional ? ' opt' : ''), '<i></i><span></span>', ul); li.lastChild.textContent = q.text + (q.optional ? ' (optional)' : ''); } }
-    cls(keyEl.silent, 'on', p.silent); cls(keyEl.periscope, 'on', p.scopeWanted); cls(keyEl.chart, 'on', chart.open); cls(keyEl.surface, 'on', p.orderedDepth < 1); cls(keyEl.periscopeDepth, 'on', Math.abs(p.orderedDepth - 13) < 1.5); cls(keyEl.dive, 'on', p.orderedDepth > 30);
+    damage(p); const al = airAlarm(world); if (alarm.hidden === !!al) alarm.hidden = !al; if (al) { put(alarm.firstChild, al.text); put(alarm.lastChild, al.sub); }
+    cls(keyEl.gun, 'on', p.gun.manned); cls(keyEl.flak, 'on', p.flak?.manned); cls(keyEl.silent, 'on', p.silent); cls(keyEl.periscope, 'on', p.scopeWanted); cls(keyEl.chart, 'on', chart.open); cls(keyEl.surface, 'on', p.orderedDepth < 1); cls(keyEl.periscopeDepth, 'on', Math.abs(p.orderedDepth - 13) < 1.5); cls(keyEl.dive, 'on', p.orderedDepth > 30);
   }
   function update(dt, world, view) {
     if (!world || !view) return; const v = view, w2 = root.clientWidth || innerWidth, h2 = root.clientHeight || innerHeight; if (v.mode === 'menu' || !inGame) { if (!game.hidden) game.hidden = true; return; }
@@ -67,7 +79,7 @@ export function createHUD(root, { bus, actions = {} } = {}) {
     chart.record(world); if (screens.base && screens.base !== 'pause') return;
     for (let i = lines.length - 1; i >= 0; i--) { const L = lines[i]; if (L.n < L.s.length) { L.n = Math.min(L.s.length, L.n + dt * 55); L.span.textContent = L.s.slice(0, Math.ceil(L.n)); } L.t += dt; if (L.t > 8) { L.p.classList.add('gone'); if (L.t > 9) { L.p.remove(); lines.splice(i, 1); } } }
     acc += dt; if (chart.open) { if (acc > 1 / 32) { chart.draw(acc, world, W, H, U); acc = 0; } return; }
-    optics.draw(world, v, W, H, U); if (acc < 1 / 32) return; const q = Math.min(acc, .1); acc = 0; tick++;
+    optics.draw(world, v, W, H, U); if (acc < 1 / 32) return; const q = Math.min(acc, .1); acc = 0; tick++; if (v.mode === 'outside') { if (tick % 4 === 1) { cinema(world, v); slow(world, v); } return; }
     sonar.draw(q, world, v, layout.D); if (tick & 1) { panel.draw(world, v, layout.P, layout.Ph, q * 2); eye.draw(q * 2, world, layout.E); } else depth.draw(world.player, layout.G); tele.draw(world.player, layout.T, q); if (tick % 4 === 1) slow(world, v);
   }
   return {

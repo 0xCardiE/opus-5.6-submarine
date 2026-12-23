@@ -221,7 +221,7 @@ export function stepShells(S, dt) {
       for (let j = 1; j <= n && !hit; j++) { const f = j / n, y = oy + (q.y - oy) * f; if (y > 4.8 - p.depth || y < -1.5) continue; const l = worldToLocal(p, ox + (q.x - ox) * f, oz + (q.z - oz) * f); hit = y < 1.8 - p.depth ? inHull(l.right, l.fwd, SUB.length, SUB.beam, 0.6) : Math.abs(l.fwd) < 6 && Math.abs(l.right) < 2.4; }
       if (hit) {
         q.alive = false; const pos = { x: q.x, y: 1, z: q.z }; S.bus.emit('shellHit', { pos, ship: null, kind: q.kind });
-        if (q.kind === 'main') damagePlayer(S, S.rng.range(0.05, 0.11) * (q.small ? 0.4 : 1), 'gunfire', S.rng.range(0.0008, 0.003)); else damagePlayer(S, 0.0012, 'gunfire', 0);
+        if (q.kind === 'main') damagePlayer(S, S.rng.range(0.05, 0.11) * (q.small ? 0.4 : 1), 'gunfire', S.rng.range(0.0008, 0.003)); else damagePlayer(S, q.hurt ?? 0.0012, 'gunfire', 0); // aircraft cannon carry their own value
         continue;
       }
     }

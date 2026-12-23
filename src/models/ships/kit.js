@@ -3,6 +3,7 @@ import * as THREE from 'three';
 /** surface classes understood by shipmaterial.js */
 export const ID = { HULL: 0, WALL: 1, WOOD: 2, STEELDECK: 3, METAL: 4, DARK: 5, CANVAS: 6, LENS: 7, BRONZE: 8, FLIGHT: 9, INTERIOR: 10, FLAG: 11, LINO: 12 };
 /** wall styles (aMat.w) */
+export const MAX_PARTS = 12;
 export const WS = { PLAIN: 0, PORTS: 1, BRIDGE: 2, PROM: 3, HANGAR: 4, CASEMATE: 5 };
 const _v = new THREE.Vector3(), _n = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3();
 const _m = new THREE.Matrix4();
@@ -11,7 +12,7 @@ export class Kit {
   constructor(q = 1) {
     this.q = q; this.p = []; this.n = []; this.c = []; this.m = []; this.idx = []; this.nv = 0;
     this.lp = []; this.lq = []; this.ls = []; this.lc = []; this.li = []; this.ln = 0;
-    this.M = new THREE.Matrix4(); this.stack = []; this.tur = 0; this.pivots = [];
+    this.M = new THREE.Matrix4(); this.stack = []; this.tur = 0; this.pivots = []; this.prt = 0; this.parts = [];
     this.id = ID.METAL; this.col = [0.2, 0.2, 0.2]; this.st = 0;
     this.anchors = { funnels: [], guns: [], searchlight: null, bow: null, stern: null, bridge: null, racks: null };
   }
@@ -24,6 +25,15 @@ export class Kit {
     fn(this); this.M = this.stack.pop(); return this;
   }
   both(fn) { fn(1); fn(-1); return this; }
+  /** everything until end() belongs to a part that can come down (mast, funnel, bridge): foot at x,y,f; o.h height, o.r half width. A second call close to the first adds to the same part */
+  begin(base, x, y, f, o = {}) {
+    (this.pstack || (this.pstack = [])).push(this.prt); const w = this.pt(x, y, f); let i = this.parts.findIndex((p) => p.base === base && Math.abs(p.z - w.z) < 2);
+    if (i < 0) { if (this.parts.length >= MAX_PARTS - 1) return this; i = this.parts.push({ base, x: w.x, y: w.y, z: w.z, h: o.h || 6, r: o.r || 0, links: null }) - 1; }
+    this.prt = i + 1; return this;
+  }
+  end() { this.prt = this.pstack.pop(); return this; }
+  /** the part that carries a wire end */
+  holder(p) { const w = this.pt(...p); return this.parts.findIndex((q) => !q.links && Math.abs(q.z - w.z) < 2.6 && Math.abs(q.x - w.x) < 6 && w.y > q.y + 3 && q.base !== 'bridge'); }
   pt(x, y, f) { _v.set(x, y, f).applyMatrix4(this.M); return new THREE.Vector3(_v.x, _v.y, -_v.z); }
   /** rotating gun mount; geometry in fn points forward and is baked at the rest bearing */
   turret(x, y, f, rest, fn, kind = 'gun') {
@@ -34,7 +44,7 @@ export class Kit {
   vert(x, y, f, nx, ny, nf, a = 0, b = 0) {
     _v.set(x, y, f).applyMatrix4(this.M); _n.set(nx, ny, nf).transformDirection(this.M);
     this.p.push(_v.x, _v.y, -_v.z); this.n.push(_n.x, _n.y, -_n.z);
-    this.c.push(this.col[0], this.col[1], this.col[2], this.tur); this.m.push(this.id, a, b, this.st); return this.nv++;
+    this.c.push(this.col[0], this.col[1], this.col[2], this.tur + 16 * this.prt); this.m.push(this.id, a, b, this.st); return this.nv++;
   }
   tri(a, b, c) { // winding follows the vertex normals
     const p = this.p, n = this.n;
@@ -86,7 +96,7 @@ export class Kit {
     for (let i = 0; i + 1 < rings.length; i++) for (let j = 0; j < n; j++) this.quad(rings[i][j], rings[i][j + 1], rings[i + 1][j + 1], rings[i + 1][j]);
     if (opts.caps !== false) for (const e of [0, pts.length - 1]) {
       const q = pts[e], q2 = pts[e ? e - 1 : 1], t = new THREE.Vector3().subVectors(q, q2).normalize(), base = rings[e], sv = [this.id, this.col]; if (opts.dark && e) { this.id = ID.DARK; this.col = [0.006, 0.006, 0.006]; }
-      const c = this.vert(q.x, q.y, q.z, t.x, t.y, t.z), rim = base.map((k) => { const x = this.p[k * 3], y = this.p[k * 3 + 1], z = this.p[k * 3 + 2]; this.p.push(x, y, z); const nn = this.n; const w = (c) * 3; nn.push(nn[w], nn[w + 1], nn[w + 2]); this.c.push(this.col[0], this.col[1], this.col[2], this.tur); this.m.push(this.id, 0, 0, 0); return this.nv++; });
+      const c = this.vert(q.x, q.y, q.z, t.x, t.y, t.z), rim = base.map((k) => { const x = this.p[k * 3], y = this.p[k * 3 + 1], z = this.p[k * 3 + 2]; this.p.push(x, y, z); const nn = this.n; const w = (c) * 3; nn.push(nn[w], nn[w + 1], nn[w + 2]); this.c.push(this.col[0], this.col[1], this.col[2], this.tur + 16 * this.prt); this.m.push(this.id, 0, 0, 0); return this.nv++; });
       for (let j = 0; j < n; j++) this.tri(c, rim[j], rim[j + 1]); [this.id, this.col] = sv;
     }
     return this;
@@ -103,12 +113,16 @@ export class Kit {
   /** flat patch from 4 corner points, facing nrm */
   patch(P, nrm, uv) { const v = P.map((p, i) => this.vert(p[0], p[1], p[2], nrm[0], nrm[1], nrm[2], uv ? uv[i][0] : 0, uv ? uv[i][1] : 0)); this.quad(v[0], v[1], v[2], v[3]); return this; }
   line(a, b, w = 0.04, w1 = w, col = this.col) {
-    const A = this.pt(...a), B = this.pt(...b), k = this.ln; const T = this.tur;
+    const A = this.pt(...a), B = this.pt(...b), k = this.ln; const T = this.tur + 16 * this.prt;
     for (const [e, s] of [[0, -1], [0, 1], [1, 1], [1, -1]]) { const P = e ? B : A, Q = e ? A : B; this.lp.push(P.x, P.y, P.z); this.lq.push(Q.x, Q.y, Q.z); this.ls.push(e ? -s : s, e ? w1 : w, T); this.lc.push(col[0], col[1], col[2]); }
     this.li.push(k, k + 1, k + 2, k, k + 2, k + 3); this.ln += 4; return this;
   }
   /** sagging wire */
-  wire(a, b, sag = 0, w = 0.035, col) { const n = sag && this.q ? 6 : 1; let p = a; for (let i = 1; i <= n; i++) { const t = i / n, q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - sag * 4 * t * (1 - t), a[2] + (b[2] - a[2]) * t]; this.line(p, q, w, w, col); p = q; } return this; }
+  wire(a, b, sag = 0, w = 0.035, col) {
+    if (!this.prt) { const L = [this.holder(a), this.holder(b)].filter((i) => i >= 0); if (L.length) { // comes down with either mast and then lies on the deck
+      const id = L.join(); let i = this.parts.findIndex((p) => p.links && p.links.join() === id); if (i < 0 && this.parts.length < MAX_PARTS - 1) i = this.parts.push({ base: 'wire', x: 0, y: Math.min(...L.map((j) => this.parts[j].y)) + 0.4, z: 0, h: 1, r: 0, links: L }) - 1;
+      if (i >= 0) { this.prt = i + 1; this.wire(a, b, sag, w, col); this.prt = 0; return this; } } }
+    const n = sag && this.q ? 6 : 1; let p = a; for (let i = 1; i <= n; i++) { const t = i / n, q = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - sag * 4 * t * (1 - t), a[2] + (b[2] - a[2]) * t]; this.line(p, q, w, w, col); p = q; } return this; }
   /** guard rail through points (closed optional) */
   rail(P, h = 1.05, step = 2, closed = false) {
     const Q = closed ? [...P, P[0]] : P;
@@ -124,6 +138,6 @@ export class Kit {
     g.setAttribute('aCol', new THREE.BufferAttribute(c, 4, false)); g.setAttribute('aMat', F(this.m, 4)); g.setIndex(this.nv > 65535 ? new THREE.BufferAttribute(new Uint32Array(this.idx), 1) : new THREE.BufferAttribute(new Uint16Array(this.idx), 1));
     g.computeBoundingSphere(); g.computeBoundingBox();
     const l = new THREE.BufferGeometry(); l.setAttribute('position', F(this.lp, 3)); l.setAttribute('aOther', F(this.lq, 3)); l.setAttribute('aSide', F(this.ls, 3)); l.setAttribute('aCol', F(this.lc, 3)); l.setIndex(this.li.slice()); l.boundingSphere = g.boundingSphere;
-    return { geo: g, lines: l, pivots: this.pivots, anchors: this.anchors, tris: this.idx.length / 3 };
+    return { geo: g, lines: l, pivots: this.pivots, parts: this.parts, anchors: this.anchors, tris: this.idx.length / 3 };
   }
 }

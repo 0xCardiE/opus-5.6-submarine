@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { SKY_GLSL } from './skyglsl.js';
 import { ENV_PRESETS } from './envpresets.js';
+/** default of uUnderFog; the outside camera sets clearer water while it runs and puts this back */
+export const UNDER_FOG = [0.16, 0.075, 0.06, 0];
 const V = (x = 0, y = 0, z = 0) => ({ value: new THREE.Vector3(x, y, z) }), F = (v = 0) => ({ value: v });
 export const dirFrom = (az, elev, out = new THREE.Vector3()) => out.set(Math.sin(az) * Math.cos(elev), Math.sin(elev), -Math.cos(az) * Math.cos(elev));
 /** Shared lighting / fog uniforms. Every material uses the SAME uniform objects (never clone them). */
@@ -13,6 +15,7 @@ export class Env {
       uCloudCover: F(), uFogDensity: F(0.0001), uRain: F(),
       uWaterDeep: V(), uWaterScatter: V(),
       uCamUnder: F(),                                            // 1 when the camera is below the sea surface
+      uUnderFog: { value: new THREE.Vector4(...UNDER_FOG) },     // under water: extinction rgb (1/m), loss of light with depth (1/m)
       uFlareDir: V(), uFlareColor: V(), uFlarePos: V(),          // star shell / big fire point light for custom shaders
     };
     this.exposure = 1; this.set('tropic');
@@ -33,12 +36,14 @@ export class Env {
 export const FOG_GLSL = SKY_GLSL + /* glsl */`
 #ifndef SK_FOG
 #define SK_FOG
-uniform float uFogDensity, uCamUnder; uniform vec3 uWaterDeep, uWaterScatter;
+uniform float uFogDensity, uCamUnder; uniform vec3 uWaterDeep, uWaterScatter; uniform vec4 uUnderFog;
+float skDeep(float y){ return uUnderFog.w>0.?.07+.93*exp(uUnderFog.w*min(y,0.)):1.; }   // light left at height y (negative = below the sea)
+vec3 skMurk(vec3 dir){ vec3 c=mix(uWaterDeep,uWaterScatter,clamp(.45+dir.y*.7,0.,1.)); if(uUnderFog.w>0.) c=mix(c,dot(c,vec3(.25,.45,.3))*vec3(.16,1.15,1.5),.55)*(.55+.9*smoothstep(-.7,.9,dir.y)); // blue-green, brighter towards the surface
+  return c*skDeep(cameraPosition.y+dir.y*30.); }
 vec3 skFog(vec3 col, vec3 wp){
   vec3 v=wp-cameraPosition; float d=length(v); vec3 dir=v/max(d,1e-3);
   if(uCamUnder>.5){
-    vec3 ext=vec3(.16,.075,.06); vec3 mur=mix(uWaterDeep,uWaterScatter,clamp(.45+dir.y*.7,0.,1.));
-    return mix(mur,col,exp(-ext*d));
+    return mix(skMurk(dir),col*mix(1.,skDeep(wp.y),.8),exp(-uUnderFog.rgb*d));
   }
   float hav=max(0.,(wp.y+cameraPosition.y)*.5);
   float a=1.-exp(-d*uFogDensity*exp(-hav/140.)); a*=a*.35+.65;

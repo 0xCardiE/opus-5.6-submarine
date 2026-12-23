@@ -5,6 +5,7 @@ import { makeFoamTexture, Cascades } from './ocean/textures.js';
 import { makeGrid, viewWedge, columnStep } from './ocean/grid.js';
 import { Wakes } from './ocean/wakes.js';
 import { Mirror } from './ocean/mirror.js';
+import { createSnow } from './ocean/snow.js';
 import { OCEAN_VS, OCEAN_FS, UNDER_VS, MURK_FS, RAYS_FS } from './ocean/shaders.js';
 
 /** createOcean(ctx) -> { group, update(dt, world), addFoam(x,z,radius,strength), dispose() }. Call update() after the camera has moved. */
@@ -30,6 +31,7 @@ export function createOcean(ctx) {
   const quad = new THREE.PlaneGeometry(2, 2), full = (z, fs, o) => { const m = new THREE.Mesh(quad, new THREE.ShaderMaterial({ uniforms: u, vertexShader: UNDER_VS.replace('Z_', z), fragmentShader: fs, depthWrite: false, depthTest: false, ...o })); m.frustumCulled = false; m.visible = false; group.add(m); return m; };
   const murk = full('0.99999', MURK_FS, {}); murk.renderOrder = -5;
   const rays = full('0.', RAYS_FS, { transparent: true, blending: THREE.AdditiveBlending }); rays.renderOrder = 900;
+  const snow = createSnow(env, quality); group.add(snow.mesh);
 
   function sea() { // everything that depends on the sea state
     const hs = waves.hs, U = 3 + 3.2 * hs, mss = 0.003 + 0.00512 * U; cas.setWind(waves.windDir);
@@ -64,7 +66,7 @@ export function createOcean(ctx) {
     addFoam(x, z, radius = 5, strength = 1) { wakes.add(x, z, radius, strength); },
     update(dt, world) {
       const key = waves.waves; if (key !== seaKey) { seaKey = key; sea(); }
-      motion(); wakes.step(dt, world); const under = env.uniforms.uCamUnder.value > 0.5; murk.visible = rays.visible = under;
+      motion(); wakes.step(dt, world); const under = env.uniforms.uCamUnder.value > 0.5; murk.visible = rays.visible = under; snow.mesh.visible = under && env.uniforms.uUnderFog.value.w > 0;
       if (!drawn) return; drawn = false;                                  // nothing looked at the sea since the last pass (control room, pre-simulation)
       lights(world); ctx.camera.updateMatrixWorld();
       const rt = renderer.getRenderTarget(), ac = renderer.autoClear, al = renderer.getClearAlpha(); renderer.getClearColor(cc); renderer.autoClear = true; renderer.setClearColor(0x000000, 0);
@@ -72,6 +74,6 @@ export function createOcean(ctx) {
       const cp = ctx.camera.position, P = world?.player, m = mirror && waves.hs < 1.3 && !under && (!P || P.depth < 4 || (world.ships || []).some((s) => (s.x - cp.x) ** 2 + (s.z - cp.z) ** 2 < 9e6)); u.uReflOn.value = m ? 1 : 0; if (m) mirror.render(group);
       renderer.setRenderTarget(rt); renderer.autoClear = ac; renderer.setClearColor(cc, al);
     },
-    dispose() { off.forEach((f) => f?.()); cas.dispose(); wakes.dispose(); mirror?.dispose(); foamTex.dispose(); mesh.geometry.dispose(); mat.dispose(); quad.dispose(); murk.material.dispose(); rays.material.dispose(); group.removeFromParent(); },
+    dispose() { off.forEach((f) => f?.()); cas.dispose(); wakes.dispose(); mirror?.dispose(); foamTex.dispose(); mesh.geometry.dispose(); mat.dispose(); quad.dispose(); murk.material.dispose(); rays.material.dispose(); snow.dispose(); group.removeFromParent(); },
   };
 }

@@ -2,6 +2,7 @@
 import { TAU, DEG, KN, clamp, wrapPi, wrap2pi, damp } from '../core/math.js';
 import { C, Surface, bezel, glass, text, polar, hullPath, pad3 } from './draw.js';
 import { dims } from './silhouettes.js';
+import { eachPlane, planeMark, planeColor } from './sky.js';
 const RINGS = [250, 500, 1000, 2000, 4000, 8000], LOGK = Math.log2(1 + 1 / .22), SWEEP = 7; // seconds per turn
 export const contactColor = (c, target) => (c.escort ? C.red : target ? C.gold : c.type ? C.amber : C.radium);
 export class SonarDial {
@@ -61,6 +62,11 @@ export class SonarDial {
     this._contacts(g, world, H, R, u, sw);
     for (const t of world.torpedoes || []) if (t.alive !== false) { const dx = t.x - p.x, dz = t.z - p.z, r = this.f(Math.hypot(dx, dz)) * R, b = Math.atan2(dx, -dz) - H, h = t.heading - H; const [x, y] = polar(0, 0, r, b); g.strokeStyle = 'rgba(225,250,255,.45)'; g.lineWidth = 1.3 * u; g.beginPath(); g.moveTo(x, y); g.lineTo(x - Math.sin(h) * 10 * u, y + Math.cos(h) * 10 * u); g.stroke(); g.fillStyle = '#eafcff'; g.beginPath(); g.arc(x, y, 2.3 * u, 0, TAU); g.fill(); }
     for (const t of world.depthCharges || []) { const dx = t.x - p.x, dz = t.z - p.z, r = this.f(Math.hypot(dx, dz)) * R; const [x, y] = polar(0, 0, r, Math.atan2(dx, -dz) - H); g.strokeStyle = 'rgba(255,130,90,.8)'; g.lineWidth = 1; g.beginPath(); g.arc(x, y, 2.6 * u, 0, TAU); g.stroke(); }
+    // aircraft that the lookouts see, their bombs and their torpedoes
+    if (world.aircraft) {
+      eachPlane(world, (q, d, b) => { const [x, y] = polar(0, 0, this.f(d) * R, b - H); planeMark(g, x, y, q.heading - H, u * 1.05, planeColor(q)); });
+      for (const t of world.airTorpedoes || []) { if (p.depth > 16) break; const dx = t.x - p.x, dz = t.z - p.z, [x, y] = polar(0, 0, this.f(Math.hypot(dx, dz)) * R, Math.atan2(dx, -dz) - H), h = t.heading - H; g.strokeStyle = C.red; g.lineWidth = 2 * u; g.beginPath(); g.moveTo(x, y); g.lineTo(x - Math.sin(h) * 11 * u, y + Math.cos(h) * 11 * u); g.stroke(); g.fillStyle = '#ffd9c8'; g.beginPath(); g.arc(x, y, 2.4 * u, 0, TAU); g.fill(); }
+    }
     // own ship
     g.strokeStyle = 'rgba(166,237,162,.6)'; g.lineWidth = 1; g.beginPath(); g.moveTo(0, -20 * u); g.lineTo(0, -R); g.stroke();
     hullPath(g, 38 * u, 4.4 * u, 'sub'); g.fillStyle = '#d9f6d2'; g.fill(); g.strokeStyle = 'rgba(3,14,8,.9)'; g.lineWidth = 1; g.stroke(); g.fillStyle = '#17402a'; g.beginPath(); g.ellipse(0, -1.5 * u, 1.9 * u, 5 * u, 0, 0, TAU); g.fill();

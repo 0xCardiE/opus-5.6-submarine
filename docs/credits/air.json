@@ -1,0 +1,30 @@
+[
+ {
+  "name": "Eternal Patrol: Adriatic",
+  "author": "0xCardiE",
+  "url": "https://github.com/0xCardiE/submarine",
+  "license": "own work of the project owner",
+  "usedFor": "Sound engine, boat cues and crew voices; air raids and flak gun; breaking ships, fires, oil and survivors; outside camera and repair crew (adapted)"
+ },
+ {
+  "name": "U-441 patrols and losses",
+  "author": "uboat.net",
+  "url": "https://uboat.net/boats/u441.htm",
+  "license": "facts only, no text copied",
+  "usedFor": "Dates, aircraft and casualties of the sixth mission"
+ },
+ {
+  "name": "German submarine U-441",
+  "author": "Wikipedia contributors",
+  "url": "https://en.wikipedia.org/wiki/German_submarine_U-441",
+  "license": "CC BY-SA 4.0; facts only, no text copied",
+  "usedFor": "Flak boat conversion and the action of 12 July 1943"
+ },
+ {
+  "name": "Aircraft losses to U-boats",
+  "author": "uboat.net",
+  "url": "https://uboat.net/history/aircraft_losses.htm",
+  "license": "facts only, no text copied",
+  "usedFor": "Aircraft types that attacked U-boats in the Bay of Biscay"
+ }
+]

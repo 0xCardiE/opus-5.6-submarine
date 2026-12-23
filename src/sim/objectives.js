@@ -8,6 +8,9 @@ const doomed = (s) => !isAfloat(s);
 const match = (o, s) => o.target ? s.name === o.target || s.type === o.target || s.id === o.target : s.isTarget;
 const isSink = (o) => o.kind.startsWith('sink');
 
+/** Goals that fill up by themselves: shootDown amount = planes. */
+const tally = (S, d) => (d.kind === 'shootDown' ? S.world.stats.planes || 0 : null);
+
 export function initObjectives(S) {
   S.objT = 0; S.noAmmoT = 0; S.fleet = S.world.ships.slice();
   S.world.objectives = S.scenario.objectives.map((o) => ({ id: o.id, text: o.text, state: 'open', optional: !!o.optional, kind: o.kind, amount: o.amount, progress: 0, escape: o.escape || null }));
@@ -42,11 +45,15 @@ export function updateObjectives(S, dt) {
     if (!o.optional) { if (o.state !== 'done') sinksDone = false; if (o.state === 'failed') anyFail = o; }
   }
   if (anyFail) { finish(S, false, anyFail.reason); return; }
-  if (sinksDone && !S.sinksDone) { S.sinksDone = t; const e = defs.find((q) => q.kind === 'escape'); S.say('next', e ? `Now get out. Course ${brg3(bearingTo(p, e.escape))}` : 'Now slip away. Go deep and quiet', 'info', 'Officer', 1); }
+  if (sinksDone && !S.sinksDone) { S.sinksDone = t; if (defs.some(isSink)) { const e = defs.find((q) => q.kind === 'escape'); S.say('next', e ? `Now get out. Course ${brg3(bearingTo(p, e.escape))}` : 'Now slip away. Go deep and quiet', 'info', 'Officer', 1); } }
   let all = sinksDone;
   for (let i = 0; i < defs.length; i++) {
     const d = defs[i], o = w.objectives[i]; if (isSink(d)) continue;
-    if (o.state === 'open' && sinksDone) {
+    if (o.state === 'open' && tally(S, d) !== null) {
+      const have = tally(S, d), f = p.flak; o.progress = Math.min(1, have / d.amount);
+      if (have >= d.amount) { o.state = 'done'; S.say('obj' + o.id, `Done: ${o.text}`, 'good', 'Officer', 1); }
+      else if (!o.optional && f && !f.drum && !f.rounds && f.reload >= 1 && !w.flakShells.length) { o.state = 'failed'; finish(S, false, 'No flak ammunition left for the mission'); return; }
+    } else if (o.state === 'open' && sinksDone) {
       if (d.kind === 'escape') { if (dist2d(p, d.escape) < d.escape.r) o.state = 'done'; }
       else if (t - S.sinksDone > 20) { const near = w.ships.some((s) => s.escort && !s.anchored && isAfloat(s) && dist2d(s, p) < 4000); if (S.hunt.level <= 1 || (!near && S.hunt.lost)) o.state = 'done'; }
       if (o.state === 'done') S.say('obj' + o.id, `Done: ${o.text}`, 'good', 'Officer', 1);

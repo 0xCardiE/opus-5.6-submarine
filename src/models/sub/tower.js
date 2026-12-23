@@ -61,12 +61,12 @@ function tower7(g, m) {
     const a0 = -0.72, a1 = Math.PI + 0.72, p = []; for (let i = 0; i <= 40; i++) { const a = a0 + (a1 - a0) * i / 40; p.push([Math.cos(a) * (r - 0.05), yF, zc + Math.sin(a) * (r - 0.05)]); } P.railing(g, p, m.paint, { h: 1.02, n: 3, post: 0.72 });
     for (const q of [-1, 1]) { const e = O(q * 0.76, -0.03); P.railing(g, [[e[0], yF, e[1]], [q * (r - 0.05) * Math.cos(-0.72), yF, zc + Math.sin(-0.72) * (r - 0.05)]], m.paint, { h: 0.98, n: 3, post: 0.8 }); }
     g.surf(12, 6, (u, v) => { const z = 3.0 + u * 0.75, x = (v * 2 - 1) * 0.95; return [x, yF - 0.003, z, 0, x, z]; }, m.grate);
-    g.at(0, yF, zc + 0.1, () => P.flak20(g, m, Math.PI, 0.42)); for (const s of [-1, 1]) g.at(s * 1.38, 5.45, zc + 0.75, () => P.lifebuoy(g, m), -s * 0.5 + Math.PI / 2, Math.PI / 2); }
+    for (const s of [-1, 1]) g.at(s * 1.38, 5.45, zc + 0.75, () => P.lifebuoy(g, m), -s * 0.5 + Math.PI / 2, Math.PI / 2); }
   // outside: ladders, hand rails, air trunks, lamp
   for (const s of [-1, 1]) { P.railing(g, list(0.12, 0.66, 14).map((t) => { const p = O(s * t, 0.09); return [p[0], 2.45, p[1]]; }), m.paint, { h: 0.55, n: 1, post: 0.9, r: 0.014 }); g.at(s * 1.13, 1.75, 2.9, () => { g.box(0, 1.2, 0, 0.16, 2.4, 0.7, m.paint, 0.04); for (let i = 0; i < 9; i++) g.box(s * 0.083, 0.5 + i * 0.16, 0, 0.02, 0.05, 0.56, m.dark, 0.004); }); 
     const p = O(s * 0.44, 0.07); g.at(p[0], 5.1, p[1], () => { g.sphere(0.075, m.paint, 14, 1); g.at(0, 0, -0.05, () => g.cyl(0.04, 0.05, m.glass, 12), 0, -Math.PI / 2); }); }
   P.ladder(g, 0, 1.75, yF, 6.45, m.paint, { rx: -0.09 });
-  return { O, eye: [0, 6.6, -1.2], mast: [0, 1.22], mastDown: 6.72, front: -2.62, aft: 6.3, wireF: [0, 5.62, -2.63], wireA: [0.95, 5.9, 5.5], emblem: { s0: 0.36, s1: 0.6, y0: 2.95, y1: 4.15 }, number: null, glow: [0, 4.75, -0.95], crew: [[-0.72, 4.9, 1.75, -1.75], [0.66, 4.9, 2.55, 2.2]], exhaust: [0, 1.4, 9.5] };
+  return { O, eye: [0, 6.6, -1.2], mast: [0, 1.22], mastDown: 6.72, front: -2.62, aft: 6.3, wireF: [0, 5.62, -2.63], wireA: [0.95, 5.9, 5.5], emblem: { s0: 0.36, s1: 0.6, y0: 2.95, y1: 4.15 }, number: null, glow: [0, 4.75, -0.95], crew: [[-0.72, 4.9, 1.75, -1.75], [0.66, 4.9, 2.55, 2.2]], exhaust: [0, 1.4, 9.5], flak: { at: [0, yF, 4.85], shield: false } };
 }
 
 function towerG(g, m) {
@@ -100,10 +100,9 @@ function towerG(g, m) {
   g.at(0, yC, 3.35, () => { g.lathe([[0.1, 0], [0.075, 0.2], [0.05, 7.8], [0, 7.82]], 14, m.paint); g.rod([-0.6, 7.7, 0], [0.6, 7.7, 0], 0.022, m.steel); g.rod([-0.45, 7.45, 0], [0.45, 7.45, 0], 0.012, m.steel); });
   // cigarette deck: rails, 20 mm guns fore and aft
   { const p = []; for (let i = 0; i <= 30; i++) { const s = 0.62 + (1 - 0.62) * i / 30; p.push(s); } for (const q of [-1, 1]) P.railing(g, p.filter((s) => zOf(s) > 2.9).map((s) => { const e = O(q * s, -0.05); return [e[0], yC, e[1]]; }), m.paint, { h: 1.05, n: 3, post: 0.9 }); }
-  g.at(0, yC, 6.6, () => P.flak20(g, m, Math.PI, 0.35, true));
   { const zc = -4.35, y = 3.55; g.at(0, 1.72, zc, () => g.lathe([[0.75, 0], [0.75, y - 1.82], [1.15, y - 1.76, 0.4], [1.2, y - 1.74, 1], [1.2, y - 1.72, 1]], 44, m.paint)); disc(g, 0, y, zc, 1.19, m.grate); const p = []; for (let i = 0; i <= 26; i++) { const a = Math.PI * 0.5 + 0.75 + (TAU - 1.5) * i / 26; p.push([Math.cos(a) * 1.13, y, zc + Math.sin(a) * 1.13]); } P.railing(g, p, m.paint, { h: 0.95, n: 3, post: 0.75 }); g.at(0, y, zc, () => { g.push().sc(0.95); P.flak20(g, m, 0, 0.12); g.pop(); }); }
   P.ladder(g, 0.9, 1.72, yC, 9.2, m.paint, { rx: -0.08 }); for (const s of [-1, 1]) { P.railing(g, list(0.2, 0.75, 20).map((t) => { const p = O(s * t, 0.08); return [p[0], 2.5, p[1]]; }), m.paint, { h: 0.4, n: 1, post: 1.2, r: 0.015 }); g.at(s * 1.24, 4.9, 3.6, () => P.lifebuoy(g, m), 0, 0, Math.PI / 2); }
-  return { O, eye: [0, 6.6, -1.1], mast: [0, 1.55], mastDown: 10.75, front: -2.6, aft: 9.4, wireF: null, wireA: [0, 10.2, 3.0], emblem: null, glow: [0, 4.75, -0.75], crew: [[-0.82, 7.75, 2.2, -1.4], [0.82, 7.75, 2.1, 1.5]], exhaust: [1.7, 1.2, 22], number: { s0: 0.405, s1: 0.5, y0: 3.55, y1: 4.55 } };
+  return { O, eye: [0, 6.6, -1.1], mast: [0, 1.55], mastDown: 10.75, front: -2.6, aft: 9.4, wireF: null, wireA: [0, 10.2, 3.0], emblem: null, glow: [0, 4.75, -0.75], crew: [[-0.82, 7.75, 2.2, -1.4], [0.82, 7.75, 2.1, 1.5]], exhaust: [1.7, 1.2, 22], flak: { at: [0, yC, 6.6], shield: true }, number: { s0: 0.405, s1: 0.5, y0: 3.55, y1: 4.55 } };
 }
 
 function towerU(g, m) {
@@ -121,6 +120,6 @@ function towerU(g, m) {
   g.at(-0.55, yF, 1.5, () => { g.lathe([[0.05, 0], [0.04, 0.2], [0.025, 3.9], [0, 3.92]], 12, m.paint); });
   P.railing(g, list(0.8, 1, 14).map((s) => { const p = O(s, -0.06); return [p[0], 4.95, p[1]]; }), m.paint, { h: 0.95, n: 3, post: 0.75 }); P.railing(g, list(0.8, 1, 14).map((s) => { const p = O(-s, -0.06); return [p[0], 4.95, p[1]]; }), m.paint, { h: 0.95, n: 3, post: 0.75 });
   P.ladder(g, 0, 1.75, yF, 4.32, m.paint, { rx: -0.05 }); for (const s of [-1, 1]) { P.railing(g, list(0.1, 0.72, 16).map((t) => { const p = O(s * t, 0.11); return [p[0], 2.6, p[1]]; }), m.paint, { h: 0.4, n: 1, post: 1, r: 0.014 }); g.at(s * 0.95, 5.4, 2.55, () => P.lifebuoy(g, m), Math.PI / 2, Math.PI / 2); }
-  return { O, eye: [0, 6.6, -1.05], mast: [0, 0.75], mastDown: 8.25, front: -2.45, aft: 4.1, wireF: [0.8, 5.72, -1.9], wireA: [0, 7.1, 2.05], emblem: null, glow: [0, 4.75, -0.8], crew: [[-0.5, 4.9, 2.75, -1.9]], exhaust: [0.9, 1.0, 13], number: null };
+  return { O, eye: [0, 6.6, -1.05], mast: [0, 0.75], mastDown: 8.25, front: -2.45, aft: 4.1, wireF: [0.8, 5.72, -1.9], wireA: [0, 7.1, 2.05], emblem: null, glow: [0, 4.75, -0.8], crew: [[0.55, 4.9, 1.5, 1.9]], exhaust: [0.9, 1.0, 13], flak: { at: [0, yF, 3.15], shield: false }, number: null };
 }
 export const TOWERS = { type7: tower7, gato: towerG, uclass: towerU };

@@ -2,6 +2,7 @@
 import { clamp, damp, approach, wrapPi, wrap2pi, KN, TAU, headingVec, DEG } from '../core/math.js';
 import { SUB, TELEGRAPH } from '../core/constants.js';
 import { waterDepth } from './util.js';
+import { damageSystems, newSystems, power } from './repairs.js';
 
 export const BOATS = {
   type7:  { surf: 17,   sub: 7.6, torp: { speed: 40, range: 6200 }, dud: (y) => (y < 1941 ? 0.08 : 0.04) },
@@ -23,6 +24,7 @@ export function createPlayer(sc) {
     silent: false, noise: 0.2, visibility: 0, scope: 0, scopeWanted: false, seaFloor: 1000, tubes, torpedoes: sc.torpedoes ?? 6, salvo: 1,
     gun: { yaw: 0, pitch: 0.02, ready: 1, ammo: sc.gunAmmo ?? 60, manned: false },
     tdc: { targetId: null, quality: 0, range: 0, bearing: 0, aob: 0, speed: 0, solution: null },
+    systems: newSystems(), repair: { priority: null, job: null, progress: 0 },
     // extras
     crushDepth: SUB.crushDepth, testDepth: SUB.testDepth, grounded: false, onBottom: false, leak: 0, yawRate: 0, crash: false, destroyed: false, lastDamage: null, turnedAway: 0,
   };
@@ -54,6 +56,7 @@ export function damagePlayer(S, amount, cause, leak = amount * 0.02) {
   p.hull = Math.max(0, p.hull - amount); p.leak = Math.min(0.03, p.leak + leak); p.lastDamage = cause;
   S.bus.emit('playerDamaged', { amount, cause, flooding: p.flooding });
   if (p.hull <= 0) return destroyPlayer(S, cause);
+  if (cause !== 'grounding' && cause !== 'the seabed') damageSystems(S, amount, cause);
   if (amount > 0.02) {
     if (p.hull < 0.3) S.say('dmg', `Hull at ${Math.round(p.hull * 100)} percent! She cannot take more`, 'bad', 'Chief engineer', 12);
     else if (leak > 0.003) S.say('dmg', S.rng.pick(['Water in the engine room!', 'Leak in the control room!', 'Seawater valve broken, we take water!']), 'bad', 'Chief engineer', 10);
@@ -76,7 +79,7 @@ export function stepPlayer(S, dt) {
   p.diesel = p.depth < 2 && !p.destroyed;
   if (!p.diesel && p.battery <= 0) f = clamp(f, -0.08, 0.08);
   if (p.destroyed) f = 0;
-  const turnLoss = 1 - 0.28 * Math.min(1, Math.abs(p.yawRate) / 0.05), target = f * vmax * turnLoss * (1 - 0.35 * p.flooding) * (0.7 + 0.3 * Math.min(1, p.hull * 2));
+  const turnLoss = 1 - 0.28 * Math.min(1, Math.abs(p.yawRate) / 0.05), target = f * vmax * turnLoss * (1 - 0.35 * p.flooding) * (0.7 + 0.3 * Math.min(1, p.hull * 2)) * power(p, 'engines', 0.62);
   p.speed = damp(p.speed, target, Math.abs(target) > Math.abs(p.speed) ? 1 / 22 : 1 / 28, dt);
   // ---- rudder
   if (p.orderedHeading !== null && !p.destroyed) {
@@ -128,9 +131,9 @@ export function stepPlayer(S, dt) {
   if (p.gun.manned && !p.surfaced) p.gun.manned = false;
   // ---- battery, air
   if (p.destroyed) return;
-  if (p.diesel) { p.battery = Math.min(1, p.battery + dt / (18 * 60) * (1.1 - 0.7 * Math.abs(f))); p.air = Math.min(1, p.air + dt / 40); L.airT = 0; }
+  if (p.diesel) { const cells = power(p, 'batteries', 0.5); p.battery = Math.min(Math.max(p.battery, cells), p.battery + dt / (18 * 60) * (1.1 - 0.7 * Math.abs(f))); p.air = Math.min(1, p.air + dt / 40); L.airT = 0; }
   else {
-    p.battery = Math.max(0, p.battery - dt / BATT_FLANK * (0.035 + Math.pow(Math.min(1, Math.abs(p.speed) / (boat.sub * KN)), 2.2)));
+    p.battery = Math.max(0, p.battery - dt / BATT_FLANK * (2 - power(p, 'batteries')) * (0.035 + Math.pow(Math.min(1, Math.abs(p.speed) / (boat.sub * KN)), 2.2)));
     p.air = Math.max(0, p.air - dt / AIR_TIME * (p.silent ? 0.8 : 1));
     if (air0) { L.airT += dt; S.say('air0', 'No more air! We must surface now', 'bad', 'Chief engineer', 20); if (L.airT > 150) destroyPlayer(S, 'air'); }
     if (p.battery < 0.2) S.say('batt', 'Battery below 20 percent', 'warn', 'Chief engineer', 120);
@@ -141,7 +144,7 @@ export function stepPlayer(S, dt) {
   if (p.leak < 1e-5) p.leak = 0;
   const pumps = p.flooding > 0 && !p.silent && (p.battery > 0 || p.diesel);
   p.pumping = pumps;
-  p.flooding = clamp(p.flooding + (p.leak * (p.surfaced ? 0.6 : 1 + p.depth / 250) - (pumps ? 0.0045 : 0.0006)) * dt);
+  p.flooding = clamp(p.flooding + (p.leak * (p.surfaced ? 0.6 : 1 + p.depth / 250) - (pumps ? 0.0045 * power(p, 'pumps', 0.35) : 0.0006)) * dt);
   if (p.flooding >= 1) return destroyPlayer(S, 'flooding');
   if (p.flooding > 0.6) S.say('flood', 'We are too heavy! Pumps cannot hold the water', 'bad', 'Chief engineer', 25);
   // ---- deep water
