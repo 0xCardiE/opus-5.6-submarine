@@ -2,13 +2,20 @@
 import { Bus } from '../src/core/bus.js';
 import { createAudio } from '../src/audio/audio.js';
 import { KN } from '../src/core/math.js';
+import { createSim } from '../src/sim/sim.js';
+import { burst } from '../src/sim/leaks.js';
 export const makePlayer = (o = {}) => ({ x: 0, z: 0, depth: 0, orderedDepth: 0, vy: 0, heading: 0, speed: 5, telegraph: 5, pitch: 0, roll: 0, surfaced: true, battery: 1, diesel: true, air: 1, hull: 1, flooding: 0, silent: false, noise: 0.3, scope: 0, ...o });
 export const makeWorld = (p = {}, o = {}) => ({ t: 0, status: 'running', scenario: { env: 'moonlit', boat: 'type7' }, alert: 0, player: makePlayer(p), ships: [], torpedoes: [], shells: [], depthCharges: [], ...o });
 export const ship = (id, type, x, z, kn) => ({ id, type, x, z, heading: 1, speed: kn * KN, state: 'cruise' });
+/** a real attack from the simulation: a destroyer runs in over the boat and drops its pattern */
+let raidSim = null; const raid = (bus, off = 18, depth = 70) => { const sc = { id: 'lab', title: '', date: '1 June 1943', boat: 'type7', env: 'moonlit', terrain: null, seaDepth: 2000, player: { x: 0, z: 0, heading: 0, depth, telegraph: 4 }, torpedoes: 6, bow: 4, stern: 1, ships: [{ type: 'destroyer', nation: 'uk', name: 'S', x: off, z: -300, heading: Math.PI, speed: 16.5, role: 'convoy' }], objectives: [{ id: 'a', text: '', kind: 'survive' }] }; raidSim = createSim(sc, { bus, seed: 5 }); const S = raidSim._S, s = S.world.ships[0]; Object.assign(S.hunt, { level: 3, x: 0, z: 0, t: 0, err: 15, depth: depth + 6, depthErr: 9, lost: false, realT: 0 }); s.ai.role = 'attack'; s.ai.phase = 'run'; s.ai.runT = 0; S.world.player.silent = true; return S.world; };
+const raidTick = (w, t, dt) => { raidSim._S.hunt.t = raidSim._S.hunt.realT = w.t; raidSim.step(dt); };
 const deep = { depth: 45, surfaced: false, diesel: false, speed: 2, telegraph: 4 };
 /** scenes: { dur, mode, world, ev: [[t, type, data]], tick(world, t) } */
 export const SCENES = {
   sinking_near: { dur: 24, mode: 'bridge', world: () => makeWorld({ speed: 1 }, { ships: [{ ...ship(1, 'tanker', 400, -300, 0), fire: 0.8, state: 'sinking', sink: { progress: 0 } }] }), tick: (w, t) => { w.ships[0].sink.progress = t / 24; } },
+  attack: { dur: 56, mode: 'control', world: (b) => raid(b), tick: raidTick }, attack_near: { dur: 56, mode: 'control', world: (b) => raid(b, 5, 48), tick: raidTick },
+  leaks: { dur: 34, mode: 'control', world: (b) => { const w = raid(b); w.ships.length = 0; w.player.silent = false; return w; }, tick: (w, t, dt) => { if (t > 2 && !w.done) { w.done = true; burst(raidSim._S, 'main', 0.9); burst(raidSim._S, 'port', 0.5); } raidSim.step(dt); } },
   planes: { dur: 16, mode: 'flak', world: () => makeWorld({ speed: 5 }, { scenario: { env: 'tropic', boat: 'type7' }, aircraft: [{ id: 1, type: 'bomber', x: -900, y: 60, z: 40, heading: Math.PI / 2, state: 'attack' }] }), tick: (w, t) => { w.aircraft[0].x = -900 + t * 110; } },
   menu: { dur: 40, mode: 'menu', world: () => undefined },
   bridge_cruise: { dur: 14, mode: 'bridge' }, bridge_stop_calm: { dur: 12, mode: 'bridge', world: () => makeWorld({ speed: 0, telegraph: 2 }, { scenario: { env: 'aurora', boat: 'type7' } }) }, bridge_flank: { dur: 12, mode: 'bridge', world: () => makeWorld({ speed: 9, telegraph: 7 }), tick: (w, t) => { w.player.pitch = 0.05 * Math.sin(t); } },
@@ -39,10 +46,10 @@ export const EVENTS = {
 };
 /** Render a scene offline (faster than real time). solo: 'music' | 'hydro' | 'fx' (event sounds only) */
 export async function renderScene(sc, sr = 44100) {
-  const ctx = new OfflineAudioContext(2, Math.ceil(sc.dur * sr), sr), bus = new Bus(), A = createAudio({ bus, context: ctx }), w = sc.world ? sc.world() : makeWorld(), view = { mode: sc.mode, bearing: 0, timeScale: 1 }, step = Math.round(0.05 * sr / 128) * 128 / sr, ev = [...(sc.ev || [])], m = A.mixer; let maxV = 0;
+  const ctx = new OfflineAudioContext(2, Math.ceil(sc.dur * sr), sr), bus = new Bus(), A = createAudio({ bus, context: ctx }), w = sc.world ? sc.world(bus) : makeWorld(), view = { mode: sc.mode, bearing: 0, timeScale: 1 }, step = Math.round(0.05 * sr / 128) * 128 / sr, ev = [...(sc.ev || [])], m = A.mixer; let maxV = 0;
   await Promise.all(['dive','rise','breach','launch'].map((c) => A.speech.load('boat/' + c))); A.setVolume(1);
   if (sc.solo) for (const b of ['amb', 'inside', 'hydro', 'music']) if (sc.solo === 'fx' ? 0 : b !== sc.solo) m[b].gain.value = 0;
-  if (sc.solo) m.room.gain.value = 0;
+  if (sc.solo) m.room.gain.value = 0; for (const b of sc.mute || []) m[b].disconnect(); // buses to leave out, to find who is loud
   if (sc.solo === 'fx') { A.ambience.update = () => {}; m.outLP.frequency.value = sc.mode === 'bridge' || sc.mode === 'gun' ? 17000 : 1250; A.music.tick = () => {}; A.field.update = () => {}; if (!sc.voice) A.setVoices(false); else await Promise.all(sc.voice.map((v) => A.speech.load('voice/' + v))); }
   A.update(step, w, view);
   for (let t = step; t < sc.dur - 0.01; t += step) ctx.suspend(t).then(() => { while (ev.length && ev[0][0] <= t) { const [, k, d] = ev.shift(); bus.emit(k, d); } sc.tick?.(w, t, step); if (w) w.t = t; A.update(step, w, view); maxV = Math.max(maxV, m.voices.size); ctx.resume(); });

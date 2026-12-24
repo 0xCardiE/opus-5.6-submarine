@@ -11,14 +11,18 @@ import { Music } from './music.js';
 import { Synth } from './synth.js';
 import { Speech } from './speech.js';
 import { Field } from './field.js';
+import { Attack } from './attack.js';
+import { wreckSounds } from './wreck.js';
+import { createThunder } from './storm.js';
+import './life.js';
 const rnd = (a, b) => a + (b - a) * Math.random();
 const C_WATER = 1500, C_AIR = 340;
 
 export function createAudio({ bus, context = null } = {}) {
-  const bank = new Bank(), offs = []; if (!context) bank.prebake();
-  let ctx = null, m = null, amb = null, hyd = null, mus = null, syn = null, say = null, field = null, musicVol = 1, voices = true, world = null, view = null, vol = 0.8, muted = false, paused = false, hold = 0, lastPlayer = null, lastStatus = '', ended = false, whistled = new Set(), lastTel = null, reloadAt = 0;
+  const bank = new Bank(), offs = [], thunder = createThunder(); if (!context) bank.prebake();
+  let ctx = null, m = null, amb = null, hyd = null, mus = null, syn = null, say = null, field = null, atk = null, musicVol = 1, voices = true, world = null, view = null, vol = 0.8, muted = false, paused = false, hold = 0, lastPlayer = null, lastStatus = '', ended = false, whistled = new Set(), lastPing = {}, lastTel = null, reloadAt = 0;
 
-  function build(c) { ctx = c; m = new Mixer(ctx, bank); m.volume = vol; m.muted = muted; m.out.gain.value = muted ? 0 : vol; amb = new Ambience(m); hyd = new Hydrophone(m); mus = new Music(m); syn = new Synth(m); say = new Speech(m); say.on = voices; field = new Field(m, syn, say); m.musicVol.gain.value = musicVol; if (!context) say.preload(); }
+  function build(c) { ctx = c; m = new Mixer(ctx, bank); m.volume = vol; m.muted = muted; m.out.gain.value = muted ? 0 : vol; amb = new Ambience(m); hyd = new Hydrophone(m); mus = new Music(m); syn = new Synth(m); say = new Speech(m); say.on = voices; field = new Field(m, syn, say); atk = new Attack(m, syn); m.musicVol.gain.value = musicVol; if (!context) say.preload(); }
   if (context) build(context);
   function unlock() {
     if (!ctx) { const AC = globalThis.AudioContext || globalThis.webkitAudioContext; if (!AC) return false; try { build(new AC({ latencyHint: 'interactive' })); } catch (e) { console.warn('audio is not available', e); ctx = null; return false; } }
@@ -61,22 +65,20 @@ export function createAudio({ bus, context = null } = {}) {
   const H = {
     torpedoFired() { const g = inHull() ? 0.62 : 0.4, cue = say.cue('launch', { gain: g * 1.1, lp: inHull() ? 0 : 1400 }); m.play('tubeLaunch', { gain: g * (cue ? 0.45 : 1), dest: m.inside, hull: 0.35, lp: inHull() ? 0 : 900, rate: rnd(0.95, 1.05), max: 4 }); m.duck(0.25, 0.3, 1); },
     tubeLoaded() { inside('loaded', 0.32, { pan: rnd(-0.4, 0.4) }); },
-    torpedoHit(e) { if (e.dud) return H.torpedoDud(e); const q = outside('torpedoHit', e.pos, { gain: 0.6, ref: 900, under: 1.1, thump: 0.7, sea: 0.5 }), t = inHull() ? q.water : q.air; live('torpedo', e.pos, { gain: 1.25, ref: 1000, under: 1.15, sea: 0.5 }); if (q.d < 900) quake(0.4 * near(q.d, 250), t); m.duck(0.6, 1.2, 3, t); outside('breakup', e.pos, { gain: inHull() ? 0.3 : 0.08, ref: 900, delay: 2.4, max: 2 }); },
-    torpedoDud(e) { live('dud', e.pos, { gain: 0.7, ref: 700, under: 1.3 }); outside('dudClank', e.pos, { gain: 0.6, ref: 700, under: 1.3 }); },
+    torpedoHit(e) { if (e.dud) return H.torpedoDud(e); const q = outside('torpedoHit', e.pos, { gain: 0.6, ref: 900, under: 1.1, thump: 0.7, sea: 0.5 }), t = inHull() ? q.water : q.air; live('torpedo', e.pos, { gain: 1.25, ref: 1000, under: 1.15, sea: 0.5 }); if (q.d < 900) quake(0.4 * near(q.d, 250), t); m.duck(0.6, 1.2, 3, t); if (e.ship) outside('breakup', e.pos, { gain: inHull() ? 0.3 : 0.08, ref: 900, delay: 2.4, max: 2 }); },
+    lightning(e) { thunder.strike(e); },
+    wildlife(e) { if (!inHull()) live(e.kind.replace('Alarm', ''), e.pos, { gain: e.gain, ref: e.ref, sea: 0.12 }, e.kind === 'gullAlarm'); },
+    bowSlam(e) { steel('bowSlam', inHull() ? 0.35 : 1.1, {}, e.power); }, greenWater(e) { steel('greenWater', inHull() ? 0.3 : 1.15, {}, e.power); },
+    torpedoDud(e) { live('dud', e.pos, { gain: 0.8, ref: 1000, under: 1.4 }); outside('dudClank', e.pos, { gain: 0.8, ref: 1100, under: 1.4 }); },
     torpedoExpired(e) { if (inHull()) outside('bubbles', e.pos, { gain: 0.12, ref: 500 }); },
     depthChargeThrown(e) { if (!inHull()) outside('farGun', e.pos, { gain: 0.4, ref: 300, rate: 1.4 }); },
-    depthChargeSplash(e) { const q = at(e.pos); if (inHull()) m.play('splash', { at: q.water, gain: 0.34 * near(q.d, 260, 1.2), rate: rnd(0.55, 0.7), lp: 900, pan: q.pan, hull: 0.5, dest: m.inside, max: 5 }); else { outside('splash', e.pos, { gain: 0.35, ref: 160, rate: 0.75, max: 5 }); live('splash', e.pos, { gain: 0.35, ref: 220 }); } },
+    depthChargeSplash(e) { if (inHull() || submerged()) atk.splash(at(e.pos)); else { outside('splash', e.pos, { gain: 0.35, ref: 160, rate: 0.75, max: 5 }); live('splash', e.pos, { gain: 0.35, ref: 220 }); } },
     depthChargeExplode(e) {
-      const q = at(e.pos), d = e.distance ?? q.d, t = d / C_WATER / scaleT(), k = near(d, 75, 1.35), hullEar = inHull() || submerged(), click = 0.09 + Math.min(0.28, d / 1800);
-      if (hullEar) {
-        m.play('dcClick', { at: t, gain: 0.5 * near(d, 260), pan: q.pan, lp: 1500 + 9000 * k, dest: m.inside, hull: 0.6, max: 6 });
-        if (d < 330) m.play('dcNear', { at: t + click, gain: 0.35 + 0.95 * k, rate: rnd(0.88, 1.04), lp: 600 + 13000 * k * k + 900 * k, pan: q.pan * 0.6, dest: m.inside, hull: 0.25 + 0.3 * k, max: 5 });
-        if (d > 130) m.play('dcFar', { at: t + click, gain: 0.55 * near(d, 520, 1.1), rate: rnd(0.85, 1.05), lp: 260 + 900 * near(d, 500), pan: q.pan * 0.7, dest: m.inside, hull: 0.25, max: 5 });
-        if (d < 420) m.play('pressureWave', { at: t + click + 0.05, gain: 0.4 * k, dest: m.inside, max: 3 });
-        syn.play('charge', { g: 0.12 + 1.05 * near(d, 150, 1.2), at: t + click, pan: q.pan * 0.6, edge: k, lp: 900 + 11000 * k, dest: m.inside, hull: 0.3 }); quake(k, t + click); m.duck(0.35 + 0.45 * k, 0.6, 2.5, t + click); if (d < 60) m.shocked(1 - d / 75, t + click);
-        if (k > 0.45) inside('groan', 0.3 * k, { at: t + click + rnd(0.8, 1.6), max: 3 });
+      const q = at(e.pos), d = e.distance ?? q.d;
+      if (inHull() || submerged()) { atk.blast(d, q, inHull()); m.duck(0.6, 0.8, 3); if (inHull() && d < 420) m.play('pressureWave', { at: d / C_WATER + 0.2, gain: 0.3 * near(d, 90), dest: m.inside, max: 3 });
       } else { live('charge', e.pos, { gain: 0.8, ref: 500 }); outside('torpedoHit', e.pos, { gain: 0.45, ref: 350, rate: 1.1, thump: 0.6, max: 4 }); outside('bigSplash', e.pos, { gain: 0.5, ref: 200, delay: 0.5, max: 3 }); }
     },
+    pipeBurst(e) { atk.pipeBurst(e.leak, inHull()); }, leakClosed(e) { atk.leakClosed(e.leak, inHull()); }, lightsOut() { atk.lights(false, inHull()); }, lightsBack() { atk.lights(true, inHull()); },
     gunFired(e) {
       const q = at(e.pos, e.owner === 'player' ? 8 : 1500), kind = e.kind;
       if (e.owner === 'player') {
@@ -91,16 +93,20 @@ export function createAudio({ bus, context = null } = {}) {
     shipSinking(e) { outside('breakup', e.ship, { gain: inHull() ? 0.55 : 0.16, ref: 1000, delay: 3.5, rate: rnd(0.9, 1.05), max: 2 }); },
     shipBreakup(e) { live('collapse', e.pos || e.ship, { gain: 0.9, ref: 900, delay: 0.4 }, true); outside('crunch', e.pos || e.ship, { gain: 0.8, ref: 900, rate: 0.7, max: 2 }); outside('breakup', e.pos || e.ship, { gain: inHull() ? 0.75 : 0.3, ref: 1100, rate: 0.85, delay: 0.6, max: 2 }); },
     shipSunk(e) { live('sink', e.ship, { gain: 0.8, ref: 900, under: 1 }); outside('bubbles', e.ship, { gain: inHull() ? 0.35 : 0.2, ref: 700 }); outside('deepGroan', e.ship, { gain: inHull() ? 0.28 : 0.05, ref: 1000, delay: 1.5, rate: 0.75 }); },
-    playerDamaged(e) { const a = clamp((e.amount || 0.1) * 3, 0.15, 1); if (e.cause !== 'depth charge' && !/shell|gun/i.test(e.cause || '')) inside('metalHit', 0.4 * a, { rate: 0.8 }); inside('hullPing', 0.35 * a, { at: 0.25, rate: rnd(0.7, 0.95) }); if (e.flooding) { steel('leak', 0.35, { at: 0.5, pan: rnd(-0.7, 0.7) }); inside('splash', 0.3, { at: 0.35, rate: 0.9 }); inside('valve', 0.12, { at: 2.2 }); } },
+    playerDamaged(e) { const a = clamp((e.amount || 0.1) * 3, 0.15, 1); const dc = /depth/.test(e.cause || ''); if (!dc && !/shell|gun/i.test(e.cause || '')) inside('metalHit', 0.4 * a, { rate: 0.8 }); inside('hullPing', (dc ? 0.1 : 0.35) * a, { at: 0.25, rate: rnd(0.7, 0.95) }); if (e.flooding) { steel('leak', 0.35, { at: 0.5, pan: rnd(-0.7, 0.7) }); inside('splash', 0.3, { at: 0.35, rate: 0.9 }); inside('valve', 0.12, { at: 2.2 }); } },
     playerDestroyed() { m.play('collapse', { gain: 1.15, dest: m.inside, hull: 0.35, max: 1 }); m.play('bubbles', { at: 5.2, gain: 0.45, rate: 0.7, dest: m.inside, sea: 0.4 }); m.duck(0.9, 6, 4); },
     grounded() { steel('scrape', 0.45); inside('crunch', 0.5, { max: 1, lp: 1500 }); inside('scrape', 0.5, { at: 0.1, max: 1 }); quake(0.35); },
     rammed() { steel('collision', 0.9); m.play('crunch', { gain: 0.7, dest: m.inside, hull: 0.5, max: 2 }); inside('scrape', 0.5, { at: 0.7, rate: 0.8, max: 1 }); quake(0.9); m.shocked(0.4, 0.1); m.duck(0.6, 1.5, 2); },
     ping(e) {
-      const r = e.range ?? 1200, rel = wrapPi((e.bearing || 0) - (view?.bearing || 0)), k = inHull() ? 1 : submerged() ? 0.5 : 0.1, g = k * (0.09 + 0.5 * near(r, 650, 1.15)), id = e.ship?.id ?? 0, tune = 1 + ((typeof id === 'number' ? id : String(id).length * 3) % 5 - 2) * 0.028, pan = Math.sin(rel) * 0.8;
-      m.play('ping', { gain: g, rate: tune, lp: 1400 + 6000 * near(r, 700), pan, dest: m.ping, hull: 0.35, sea: 0, max: 5 });
-      m.play('ping', { at: 0.42 + r / 2600, gain: g * 0.16, rate: tune * 0.992, lp: 1300, pan: -pan * 0.6, dest: m.ping, hull: 0.5, max: 5 }); // reverberation off the bottom
+      const r = e.range ?? 1200, rel = wrapPi((e.bearing || 0) - (view?.bearing || 0)), k = inHull() ? 1 : submerged() ? 0.5 : 0.1, g = k * (0.09 + 0.5 * near(r, 650, 1.15)), id = e.ship?.id ?? 0, tune = 1 + ((typeof id === 'number' ? id : String(id).length * 3) % 5 - 2) * 0.028, pan = Math.sin(rel) * 0.8, cold = submerged() && P()?.belowLayer; // under the cold layer: far away and dull
+      if (cold) { m.play('ping', { gain: g * 0.3, rate: tune * 0.985, lp: 520 + 500 * near(r, 500), pan: pan * 0.5, dest: m.ping, hull: 0.6, max: 4 }); if (e.hit) m.play('tink', { at: 0.012, gain: k * 0.12 * near(r, 500), rate: tune, lp: 2200, dest: m.ping, hull: 0.8, max: 3 }); return; }
+      const gap = ctx.currentTime - (lastPing[id] ?? -9); lastPing[id] = ctx.currentTime; const quick = gap < 2.3; // quick pings: each one must be alone, not a long whistle
+      m.play('ping', { gain: g * (quick ? 0.5 : 1), rate: tune, lp: 1400 + 6000 * near(r, 700), pan, dest: m.ping, hull: quick ? 0.2 : 0.35, max: 5, dur: quick ? 0.2 : undefined, fade: 0.42 });
+      if (!quick) m.play('ping', { at: 0.42 + r / 2600, gain: g * 0.16, rate: tune * 0.992, lp: 1300, pan: -pan * 0.6, dest: m.ping, hull: 0.5, max: 5 }); // reverberation off the bottom
       if (e.hit) { m.play('tink', { at: 0.012, gain: k * (0.12 + 0.34 * near(r, 500)), rate: tune * rnd(0.98, 1.02), pan: pan * 0.5, dest: m.ping, hull: 0.8, max: 4 }); if (r < 500) inside('hullPing', 0.07, { at: 0.02, rate: 1.7, hp: 600 }); }
     },
+    layerCrossed() { inside('groan', 0.14, { rate: 0.8, max: 2 }); steel('pressure', 0.16, { pan: rnd(-0.5, 0.5) }); },
+    decoyReleased() { inside('valve', 0.14); m.play('vent', { at: 0.12, gain: inHull() ? 0.22 : 0.12, rate: 1.7, dest: m.inside, hull: 0.3, max: 1 }); for (let i = 0; i < 5; i++) m.play('bubbles', { at: 0.5 + i * 3.1, gain: (inHull() ? 0.42 : 0.3) * 0.72 ** i, rate: 1.55 - i * 0.05, lp: 3800 - i * 550, pan: rnd(-0.25, 0.25), dest: m.inside, hull: 0.25, max: 5 }); }, // it fizzes, and falls astern
     alertChanged(e) { if (e.to >= 3 && (e.from ?? 0) < 3) mus.stab(); else if (e.to < (e.from ?? 0) && e.to === 0) mus.relief(); },
     detected() { mus.detected(); },
     contactLost() { mus.relief(); },
@@ -137,6 +143,7 @@ export function createAudio({ bus, context = null } = {}) {
   const boat = () => world?.scenario?.boat || 'type7';
   function alarm() { const g = inHull() ? 0.3 : 0.2; if (boat() === 'type7') m.play('alarmBell', { gain: g, dest: m.inside, hull: 0.35, lp: inHull() ? 6500 : 3000, max: 1 }); else m.play('klaxon', { gain: g * 1.05, dest: m.inside, hull: 0.45, max: 1 }); }
   function blow(g) { inside('valve', 0.07); const cue = say.cue('rise', { at: 0.2, gain: g * 1.05, dest: inHull() ? m.inside : m.amb }); m.play('ballastBlow', { at: 0.35, gain: g * (inHull() ? 0.8 : 1) * (cue ? 0.45 : 1), dest: inHull() ? m.inside : m.amb, hull: 0.2, max: 1 }); inside('groan', 0.12, { at: 2 }); }
+  Object.assign(H, wreckSounds({ outside, live, inHull }));
   if (bus) for (const k in H) offs.push(bus.on(k, (e) => { if (ctx && ctx.currentTime >= hold && (!paused || k === 'ui')) H[k](e || {}); }));
 
   let lastWorld = null;
@@ -152,12 +159,12 @@ export function createAudio({ bus, context = null } = {}) {
         if (miss < 320 && !inHull()) m.play('whistle', { off: Math.max(0, 1.5 - T / scaleT()), gain: 0.34 * near(miss, 130), rate: 1, pan: Math.sin(wrapPi(Math.atan2(s.x - p.x, -(s.z - p.z)) - (view?.bearing || 0))) * 0.8, sea: 0.15, max: 3 });
       } if (whistled.size > 300) whistled.clear();
     }
-    amb.update(paused ? 0 : dt, world, view, menu); if (!paused) field.update(dt, world, view, menu, run && !ended); hyd.update(paused || menu ? null : world, view, menu ? 0 : inHull() ? 1 : 0.14);
+    amb.update(paused ? 0 : dt, world, view, menu); if (!paused) { field.update(dt, world, view, menu, run && !ended); atk.update(dt, world, view, menu, inHull()); if (!menu) thunder.update(dt, syn, m, world, view); } hyd.update(paused || menu ? null : world, view, menu ? 0 : inHull() ? 1 : 0.14);
     mus.update(dt, menu ? 'menu' : run && !ended ? 'game' : 'off', clamp(Math.round(world?.alert || 0), 0, 3), !!p?.silent);
   }
-  function setPaused(b) { b = !!b; if (b === paused) return; paused = b; if (!ctx) return; const t = ctx.currentTime; m.world.gain.setTargetAtTime(b ? 0 : 1, t, b ? 0.08 : 0.25); m.music.gain.setTargetAtTime(b ? 0.35 : 1, t, 0.2); }
+  function setPaused(b) { b = !!b; if (b === paused) return; paused = b; if (!ctx) return; const t = ctx.currentTime; for (const q of [m.world, m.blast]) q.gain.setTargetAtTime(b ? 0 : 1, t, b ? 0.08 : 0.25); m.music.gain.setTargetAtTime(b ? 0.35 : 1, t, 0.2); }
   /** Silence everything now (mission left). The next update() after 0.5 s starts again from a clean state. */
-  function stop() { if (!ctx) return; m.killAll(); syn.killAll(); say.stop(); field.reset(); hyd.update(null, view, 0); mus.stop(); mus.quietUntil = 0; amb.o = amb.i = 0; ended = false; lastWorld = null; hold = ctx.currentTime + 0.5; }
+  function stop() { if (!ctx) return; m.killAll(); syn.killAll(); say.stop(); thunder.clear(); field.reset(); atk.reset(); hyd.update(null, view, 0); mus.stop(); mus.quietUntil = 0; amb.o = amb.i = 0; ended = false; lastWorld = null; hold = ctx.currentTime + 0.5; }
   function dispose() { offs.forEach((f) => f()); bank.stop(); globalThis.document?.removeEventListener?.('visibilitychange', onVis); if (ctx && !context) ctx.close().catch(() => {}); ctx = null; }
 
   return {

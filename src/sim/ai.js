@@ -6,6 +6,7 @@ import { gauss, waterDepth, lineOfSight, cull, inHull, brg3 } from './util.js';
 import { stepShipDamage, speedLimit, isAfloat } from './damage.js';
 import { spawnShell, elevationFor, dropCharge } from './weapons.js';
 import { damagePlayer } from './player.js';
+import { setListening, nextAttacker, nextListener, standAndListen, lurker } from './listen.js';
 
 const DC = { destroyer: { n: 35, pat: [[0, 0], [0.4, -1], [0.4, 1], [3.2, 0], [3.6, -1], [3.6, 1], [6.4, 0]] }, corvette: { n: 30, pat: [[0, 0], [0.4, -1], [0.4, 1], [3.8, 0], [7.6, 0]] }, patrol: { n: 9, pat: [[0, 0], [3.6, 0], [7.2, 0]] } };
 const ACC = { destroyer: 0.2, corvette: 0.12, patrol: 0.22, carrier: 0.05, battleship: 0.04 };
@@ -15,7 +16,7 @@ export function createShipState(S, d, id) {
   return {
     id, type: d.type, nation: d.nation, name: d.name || T.label, label: T.label, role: d.role || (T.escort ? 'patrol' : 'convoy'), isTarget: !!d.isTarget, escort: T.escort, tons: d.tons || T.tons,
     x: d.x, z: d.z, heading: wrap2pi(d.heading || 0), speed: d.anchored ? 0 : (d.speed || 0) * KN, hp: T.hp, maxHp: T.hp, length: T.length, beam: T.beam, draft: T.draft, height: T.height, freeboard: T.freeboard, maxSpeed: d.type === 'patrol' && (d.speed || 0) < 6.5 ? 13 : T.maxSpeed, guns: T.guns,
-    anchored: !!d.anchored, state: 'cruise', alert: 0, fire: 0, smoke: 0, damage: [], sink: null, yawRate: 0, light: light ? { yaw: d.heading || 0, pitch: -0.02, on: false } : null, cargo: d.cargo,
+    anchored: !!d.anchored, state: 'cruise', listening: false, alert: 0, fire: 0, smoke: 0, damage: [], sink: null, yawRate: 0, light: light ? { yaw: d.heading || 0, pitch: -0.02, on: false } : null, cargo: d.cargo,
     ai: { sus: 0, susBy: 'lookout', hyd: 0, echo: 0, senseT: r() * 0.4, pingT: r() * 6, thinkT: r() * 0.5, skill: r.range(0.88, 1.08), wantH: d.heading || 0, wantV: (d.speed || 0) * KN, goH: d.heading || 0, goV: (d.speed || 0) * KN,
       cruise: (d.speed || 0) * KN, route: d.route || null, leg: 1, phase: null, cool: 0, dcs: DC[d.type]?.n || 0, gunT: r.range(2, 5), gerr: 230, mgT: 0, ph: r.range(0, 6.28), ox: 0, oz: 0, jx: 0, jz: 0, wp: null, wpT: 0, leg2: 0, ramT: -99 },
   };
@@ -50,10 +51,13 @@ function assignRoles(S) {
   list.sort((a, b) => a.ai.d - b.ai.d); S.huntFar = list.length > 0 && list[0].ai.d > 700 && list[0].ai.d < 9000;
   const guard = S.guide && list.length >= 3 ? list[list.length - 1] : null; let n = 0, attacker = null;
   if (h.level === 3) for (const s of list) if (s.ai.phase === 'run' || s.ai.phase === 'drop') { attacker = s; break; }
+  let near = 0; for (const s of list) if (s !== guard && s.ai.d < 4500) near++; const team = h.level === 3 && near >= 2; if (team) attacker ||= nextAttacker(list, guard, t);
+  const ear = team ? nextListener(list, attacker, guard) : null, wait = lurker(S, list);
   for (const s of list) {
     const a = s.ai; if (a.phase === 'run' || a.phase === 'drop' || a.phase === 'open') { a.role = 'attack'; n++; continue; }
     if (s === guard || a.d > 9000 || n >= (h.level === 3 ? 3 : 2)) { a.role = null; continue; }
-    if (h.level === 3) { if (!attacker && t > a.cool && a.dcs > 0) { a.role = 'attack'; attacker = s; } else a.role = n <= 1 ? 'ping' : 'ring'; } else { if (a.role !== 'search') { a.role = 'search'; a.wp = null; a.leg2 = n * 2; } }
+    if (h.level === 3) { if (s === ear) a.role = 'listen'; else if (s === attacker || !team && !attacker && t > a.cool && a.dcs > 0) { a.role = 'attack'; attacker = s; } else a.role = n <= 1 ? 'ping' : 'ring'; }
+    else if (wait && a.d < 5000) a.role = s === wait ? 'lurk' : 'leave'; else { if (a.role !== 'search') { a.role = 'search'; a.wp = null; a.leg2 = n * 2; } }
     n++;
   }
 }
@@ -74,6 +78,9 @@ function think(S, s) {
       return;
     }
     if (a.role === 'attack') { attackRun(S, s, a, hx, hz, d, age, max); return; }
+    if (a.role === 'listen') { s.state = 'search'; standAndListen(s, a, hx, hz, d, max, goTo); return; }
+    if (a.role === 'lurk') { s.state = 'search'; a.wantV = 0; a.wantH = s.heading; return; }
+    if (a.role === 'leave') { s.state = 'cruise'; a.wantH = bearingTo(h, s); a.wantV = Math.min(max, d > 3600 ? 6 * KN : 15 * KN); a.wp = null; return; }
     if (a.role === 'ping' || a.role === 'ring') {
       s.state = 'search'; const R = a.role === 'ping' ? 650 : 1150, b = bearingTo(h, s) + (d < R * 1.6 ? 0.55 : 0.1) * Math.sign(Math.sin(a.ph));
       goTo(a, s, hx + Math.sin(b) * R, hz - Math.cos(b) * R, d > R * 2 ? Math.min(max, 20 * KN) : Math.min(max, 9.5 * KN)); return;
@@ -114,8 +121,8 @@ function attackRun(S, s, a, hx, hz, d, age, max) {
   if (a.phase === 'run') {
     const v2 = headingVec(s.heading), al = (ax - s.x) * v2.x + (az - s.z) * v2.z, off = Math.hypot(ax - s.x, az - s.z);
     if (al < s.length * -0.32 || t - a.runT > 55) {
-      if (off < 130 && (h.level === 3 || h.err < 200)) { a.phase = 'drop'; a.drops = DC[s.type].pat.slice(0, a.dcs); a.dcs -= a.drops.length; a.dropT = 0; a.wantH = s.heading; return; }
-      a.phase = 'open'; a.openT = t + 20; return;
+      if (off < 130 && (h.level === 3 || h.err < 200)) { a.phase = 'drop'; a.drops = DC[s.type].pat.slice(0, a.dcs); a.dcs -= a.drops.length; a.dropT = 0; a.runN = (a.runN || 0) + 1; a.wantH = s.heading; return; }
+      a.phase = 'open'; a.openT = t + 20; a.runN = (a.runN || 0) + 1; return;
     }
     if (al > 0) a.wantH = Math.atan2(ax - s.x, -(az - s.z)); a.wantV = Math.min(max, 16.5 * KN); return;
   }
@@ -212,9 +219,9 @@ export function stepShips(S, dt) {
   const w = S.world, h = S.hunt; stepGuide(S, dt); if ((S.roleT -= dt) <= 0) { S.roleT = 1; assignRoles(S); }
   for (let i = 0; i < w.ships.length; i++) {
     const s = w.ships[i], a = s.ai; stepShipDamage(S, s, dt); collide(S, s, a);
-    if (s.sink) { if (s.speed > 0.05) { const v = headingVec(s.heading); s.x += v.x * s.speed * dt; s.z += v.z * s.speed * dt; } continue; }
+    if (s.sink) { s.listening = false; if (s.speed > 0.05) { const v = headingVec(s.heading); s.x += v.x * s.speed * dt; s.z += v.z * s.speed * dt; } continue; }
     if (!s.anchored) {
-      if ((a.thinkT -= dt) <= 0) { a.thinkT += 0.4; think(S, s); avoid(S, s); }
+      if ((a.thinkT -= dt) <= 0) { a.thinkT += 0.4; think(S, s); setListening(S, s, a.wantV === 0 && (a.role === 'listen' || a.role === 'lurk') && s.speed < 1.4 && isAfloat(s)); avoid(S, s); }
       move(S, s, dt);
     }
     if (a.drops) {

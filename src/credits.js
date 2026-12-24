@@ -105,6 +105,30 @@ export const CREDITS = [
   "asset": "audio"
  },
  {
+  "name": "Underwater Explosions",
+  "author": "Robert H. Cole",
+  "url": "https://archive.org/details/underwaterexplos0000robe",
+  "license": "unknown",
+  "usedFor": "Order of the sounds of a depth charge: shock, then the second beat of the gas globe (own code in src/audio/attackbank.js)",
+  "asset": "audio"
+ },
+ {
+  "name": "Convoy SC 7 order of battle",
+  "author": "Wikipedia contributors",
+  "url": "https://en.wikipedia.org/wiki/Convoy_SC_7_order_of_battle",
+  "license": "CC BY-SA 4.0; facts only, no text copied",
+  "usedFor": "The cargo of each ship in convoy SC 7. The timber, the pit props and the aircraft on deck follow this list",
+  "asset": "breakup"
+ },
+ {
+  "name": "Convoy SC 7",
+  "author": "Wikipedia contributors",
+  "url": "https://en.wikipedia.org/wiki/Convoy_SC_7",
+  "license": "CC BY-SA 4.0; facts only, no text copied",
+  "usedFor": "The trucks on the ship Empire Brigade",
+  "asset": "breakup"
+ },
+ {
   "name": "three.js",
   "author": "three.js authors",
   "url": "https://github.com/mrdoob/three.js",
@@ -161,6 +185,30 @@ export const CREDITS = [
   "asset": "effects"
  },
  {
+  "name": "Bold (decoy)",
+  "author": "Wikipedia contributors",
+  "url": "https://en.wikipedia.org/wiki/Bold_(decoy)",
+  "license": "CC BY-SA 4.0; facts only, no text copied",
+  "usedFor": "The German sonar decoy of U-boats from 1942: name, start year and effect on enemy sonar",
+  "asset": "hiding"
+ },
+ {
+  "name": "Sonar decoy",
+  "author": "Wikipedia contributors",
+  "url": "https://en.wikipedia.org/wiki/Sonar_decoy",
+  "license": "CC BY-SA 4.0; facts only, no text copied",
+  "usedFor": "How hydrogen bubbles make a false sonar target",
+  "asset": "hiding"
+ },
+ {
+  "name": "False Target Shell Mk 1 Mod 0",
+  "author": "bulletpicker.com (from US Navy OP 1664, 1947)",
+  "url": "https://bulletpicker.com/false-target-shell-mk-1-mod-0.html",
+  "license": "facts only, no text copied",
+  "usedFor": "The American false target of the 1944 and 1945 missions",
+  "asset": "hiding"
+ },
+ {
   "name": "Simple fog shader (closed-form point light in-scattering)",
   "author": "Isaac Dykeman",
   "url": "https://ijdykeman.github.io/graphics/simple_fog_shader",
@@ -207,6 +255,22 @@ export const CREDITS = [
   "license": "unknown",
   "usedFor": "Two-plane noise projection on rocks, moor, buildings and boats (src/world/landscape/shading.js)",
   "asset": "landscape"
+ },
+ {
+  "name": "Smooth Voxel Terrain, part 2 (naive surface nets)",
+  "author": "Mikola Lysenko (0fps.net), after S. F. F. Gibson",
+  "url": "https://0fps.net/2012/07/12/smooth-voxel-terrain-part-2/",
+  "license": "method only, no code copied",
+  "usedFor": "The step from a distance field to a mesh for the men on the bridge",
+  "asset": "life"
+ },
+ {
+  "name": "Spring-It-On: the game developer's spring roll call",
+  "author": "Daniel Holden",
+  "url": "https://theorangeduck.com/page/spring-roll-call",
+  "license": "method only, no code copied",
+  "usedFor": "Exact critically damped springs for the movement of heads, chests and hips",
+  "asset": "life"
  },
  {
   "name": "Real-time Realistic Ocean Lighting using Seamless Transitions from Geometry to BRDF (lecture slides on the paper)",
@@ -281,6 +345,30 @@ export const CREDITS = [
   "asset": "ships"
  },
  {
+  "name": "SC104: Group Wotan and the Battle for Convoy SC 104",
+  "author": "Family Heritage",
+  "url": "https://mail.familyheritage.ca/Articles/SC104.html",
+  "license": "facts only",
+  "usedFor": "History of the storm mission: weather, times, escorts and the attack of U-221 in the night of 13 to 14 October 1942",
+  "asset": "storm"
+ },
+ {
+  "name": "Southern Empress, British whale factory ship",
+  "author": "uboat.net",
+  "url": "https://uboat.net/allies/merchants/2276.html",
+  "license": "facts only",
+  "usedFor": "Tonnage, position and loss of the main target in the storm mission",
+  "asset": "storm"
+ },
+ {
+  "name": "Convoy SC 104",
+  "author": "Wikipedia contributors",
+  "url": "https://en.wikipedia.org/wiki/Convoy_SC_104",
+  "license": "CC BY-SA 4.0 (facts only)",
+  "usedFor": "Ship list and escort list of the storm mission",
+  "asset": "storm"
+ },
+ {
   "name": "Water drop 3b - Physically based wet surfaces",
   "author": "Sebastien Lagarde",
   "url": "https://seblagarde.wordpress.com/2013/04/14/water-drop-3b-physically-based-wet-surfaces/",
@@ -295,5 +383,45 @@ export const CREDITS = [
   "license": "MIT",
   "usedFor": "Screen-space bump from procedural height (weld seams, planks, rivets)",
   "asset": "submarine"
+ },
+ {
+  "name": "German, American and British torpedoes of World War II",
+  "author": "NavWeaps",
+  "url": "https://www.navweaps.com/Weapons/WTGER_WWII.php",
+  "license": "facts only, no text copied",
+  "usedFor": "Speeds, ranges and years of service of the two torpedo types",
+  "asset": "torpedoes"
+ },
+ {
+  "name": "Torpedo problems of the German submarines, 1939 to 1942",
+  "author": "uboat.net",
+  "url": "https://www.uboat.net/articles/23.html",
+  "license": "facts only, no text copied",
+  "usedFor": "How often German torpedoes failed, and the ways in which they failed",
+  "asset": "torpedoes"
+ },
+ {
+  "name": "British and Allied Submarine Operations in World War II",
+  "author": "Vice Admiral Sir Arthur Hezlet",
+  "url": "https://www.rnsubmusfriends.org.uk/hezlet/volume1/chapter9.htm",
+  "license": "facts only, no text copied",
+  "usedFor": "Torpedoes of the submarines at Malta in 1941 and the attack of HMS Upholder",
+  "asset": "torpedoes"
+ },
+ {
+  "name": "War diary of U-99, seventh patrol",
+  "author": "U-Boat Archive",
+  "url": "https://www.uboatarchive.net/U-99/KTB99-7.htm",
+  "license": "facts only, no text copied",
+  "usedFor": "Proof that one German boat carried both torpedo types",
+  "asset": "torpedoes"
+ },
+ {
+  "name": "U.S. Navy Torpedoes, part three",
+  "author": "Frederick J. Milford, Naval Submarine League",
+  "url": "https://archive.navalsubleague.org/?p=3106",
+  "license": "facts only, no text copied",
+  "usedFor": "First year of the electric Mark 18 and its part of all shots in 1944 and 1945",
+  "asset": "torpedoes"
  }
 ];

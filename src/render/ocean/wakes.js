@@ -39,7 +39,7 @@ export class Wakes {
       uniform highp sampler2D tTrail; attribute vec4 iA; varying vec4 vS; varying vec4 vI; varying vec2 vD; varying vec2 vW;
       void main(){ int row=int(iA.x), j=int((.5-position.y*.5)*${(PTS - 1).toFixed(1)}+.5);
         vec4 a=texelFetch(tTrail,ivec2(j*2,row),0), b=texelFetch(tTrail,ivec2(j*2+1,row),0);   // a: x,z,s,age  b: dirx,dirz,speed,strength
-        float hw=iA.w<.5?iA.z*1.1+a.z*.42:(iA.w<1.5?1.2+a.z*.012:.9+a.z*.36);
+        float hw=iA.w<.5?iA.z*1.1+a.z*.42:(iA.w<1.5?2.2+a.z*.010+(uMode>.5?length(a.xy-uFarO.xy)*uFarO.w*.004:0.):.9+a.z*.36);
         float q=position.x; q=sign(q)*pow(abs(q),1.5); vec2 rt=vec2(-b.y,b.x); vec2 p=a.xy+rt*q*hw;
         vS=vec4(a.z,q*hw,a.w,b.z); vI=vec4(iA.yzw,b.w); vD=b.xy; vW=p; gl_Position=toMap(p,a.xy); }`,
       fragmentShader: MAP_FS + /* glsl */`uniform sampler2D tFoam; uniform float uT; varying vec4 vS; varying vec4 vI; varying vec2 vD; varying vec2 vW;
@@ -63,8 +63,10 @@ export class Wakes {
               float amp=.8*min(B*.055,V*V*.02)*(i==0?.55:1.)/sqrt(1.+k0*xx*.35)*(1.+.8*exp(-D*9.)); amp=min(amp*k,.30); amp*=smoothstep(2.2,.7,fwidth(ph))*smoothstep(3.,1.5,t);
               sl+=(-vD*c+vec2(-vD.y,vD.x)*sign(l)*(-t*c))*amp*cos(ph)*env; }
             foam+=exp(-D*14.)*exp(-xx/(L*2.5+20.))*fr*.18; }
-        } else if(vI.z<1.5){ // torpedo: exhaust bubbles surface a little behind the weapon
-          float w=.3+s*.0042; float c=smoothstep(w*1.25,w*.3,al+ln*w*.9)*smoothstep(8.,30.,s); foam+=c*(.75*exp(-age/10.)+.5*exp(-age/45.))*clamp(.75+ln*1.8,.15,1.2); slick+=c*(.5+ln)*.6*exp(-age/50.);
+        } else if(vI.z<1.5){ // steam torpedo: the exhaust needs B seconds to rise, so the trail starts well behind the weapon; then it widens and fades
+          float w0=.42+max(s-30.,0.)*.0032, w=uMode>.5?max(w0,length(pw-uFarO.xy)*uFarO.w*2./uMapPx*.9):w0, up=smoothstep(B*.55,B*1.25,age); float c=smoothstep(w*1.25,w*.35,al+ln*w*.8)*up*pow(w0/w,.55);
+          float grain=clamp(.62+(texture2D(tFoam,vec2(s*.045,l*.16)).b-.5)*1.7+(n.a-.5)*1.3,.12,1.25);
+          foam+=c*(1.05*exp(-age/16.)+.62*exp(-age/75.))*grain; slick+=c*(.9*exp(-age/80.)+2.2*exp(-max(age-B,0.)/11.)*grain);   // more than 1.6 of slick = stirred water that glows at night
         } else { // periscope feather
           float w=.16+sqrt(s)*.16; foam+=(smoothstep(w,w*.4,al+ln*w)*1.1*exp(-s/9.)+exp(-pow((al-s*.3-.12)/(.08+s*.025),2.))*.6*exp(-s/5.))*smoothstep(.5,3.,V)*smoothstep(0.,.3,s); }
         gl_FragColor=vec4(foam,slick,sl)*str; }` });
@@ -120,9 +122,9 @@ export class Wakes {
         const up = (P.scope || 0) * clamp(((P.depth || 0) - 4) / 3) * clamp((15.4 - (P.depth || 0)) / 0.6); if (up > 0.01) this.trail(2, 'scope', P.x, P.z, P.heading, Math.abs(sp), up, 0.4, 0.4, 0.9, dt);
       }
       for (const s of world.ships || []) { if (s.state === 'sunk') continue; const k = s.sink ? clamp(1 - s.sink.progress * 1.3) : 1; this.trail(0, s.id, s.x + Math.sin(s.heading) * s.length * 0.49, s.z - Math.cos(s.heading) * s.length * 0.49, s.heading, Math.max(0, s.speed), k, s.length, s.beam, Math.max(9, s.length * 0.16), dt); }
-      for (const s of world.torpedoes || []) if (s.alive !== false) this.trail(1, s.id, s.x, s.z, s.heading, s.speed, clamp(1.4 - (s.depth || 0) * 0.06), 7, 0.5, 14, dt);
+      for (const s of world.torpedoes || []) if (s.alive !== false && s.wake > 0) this.trail(1, s.id, s.x, s.z, s.heading, s.speed, s.wake, 7, 2.6, 24, dt); // an electric one leaves nothing
     }
-    for (const s of this.slots) if (s.id !== null && s.used < this.frame) { if (t - s.pts[3] > (s.kind === 1 ? 110 : 150)) s.id = null; }
+    for (const s of this.slots) if (s.id !== null && s.used < this.frame) { if (t - s.pts[3] > (s.kind === 1 ? 170 : 150)) s.id = null; }
     for (const s of this.spl) if (s.on) { s.age += dt; if (s.age > s.life) s.on = false; }
   }
   /** GPU part, once per drawn frame */

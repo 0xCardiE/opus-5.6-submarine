@@ -1,0 +1,17 @@
+// Gauge glasses that crack from a near blast: star and rings in the glass, only seen where light falls on them. They stay for the rest of the patrol.
+import * as THREE from 'three';
+const S = 256, rn = Math.random;
+function picture() {
+  const c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, S, S); const x = S * 0.60, y = S * 0.42, n = 11, a = []; for (let i = 0; i < n; i++) a.push((i + (rn() - 0.5) * 0.7) / n * 6.283); g.lineCap = 'round';
+  const ray = (q, r) => [x + Math.cos(q) * r, y + Math.sin(q) * r]; for (const q of a) { let r = 3, w = q; g.beginPath(); g.moveTo(...ray(w, r)); const far = S * (0.35 + rn() * 0.5); while (r < far) { r += 10 + rn() * 16; w += (rn() - 0.5) * 0.10; g.lineTo(...ray(w, r)); } g.strokeStyle = `rgba(255,255,255,${0.55 + rn() * 0.45})`; g.lineWidth = 0.8 + rn() * 1.3; g.stroke(); }
+  for (const R of [16, 37, 70]) for (let i = 0; i < n; i++) { if (rn() < 0.3) continue; const p = ray(a[i], R * (0.85 + rn() * 0.3)), q = ray(a[(i + 1) % n], R * (0.85 + rn() * 0.3)); g.beginPath(); g.moveTo(...p); g.lineTo(...q); g.strokeStyle = `rgba(255,255,255,${0.3 + rn() * 0.5})`; g.lineWidth = 0.7 + rn(); g.stroke(); }
+  const h = g.createRadialGradient(x, y, 0, x, y, 13); h.addColorStop(0, 'rgba(255,255,255,.75)'); h.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = h; g.fillRect(0, 0, S, S); const t = new THREE.CanvasTexture(c); t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4; return t;
+}
+export function createCracks(U, needles) {
+  const list = needles.filter((n) => n.r > 0.045).sort((a, b) => Math.hypot(a.m.elements[12] - 0.3, a.m.elements[14] + 2.9) - Math.hypot(b.m.elements[12] - 0.3, b.m.elements[14] + 2.9)).slice(0, 7), tex = picture();
+  const mat = new THREE.ShaderMaterial({ uniforms: { ...U, tC: { value: tex } }, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+    vertexShader: 'uniform vec4 uLPos[4]; uniform vec3 uLCol[4],uSpPos,uSpDir,uSpCol,uAmb; uniform vec2 uSpCos; varying vec2 vU; varying vec3 vL; void main(){ vU=uv; vec4 w=instanceMatrix*vec4(position,1.); gl_Position=projectionMatrix*viewMatrix*w; vL=uAmb*2.; for(int i=0;i<4;i++){ vec3 l=uLPos[i].xyz-w.xyz; vL+=uLCol[i]/(dot(l,l)+.2); } vec3 l=uSpPos-w.xyz; vL+=uSpCol*smoothstep(uSpCos.x,uSpCos.y,dot(-normalize(l),uSpDir))/(dot(l,l)+.2); vL*=.09; }',
+    fragmentShader: 'uniform sampler2D tC; varying vec2 vU; varying vec3 vL; void main(){ float r=length(vU-.5); if(r>.5) discard; float a=texture2D(tC,vU).r, b=texture2D(tC,vU+vec2(.012,-.010)).r; gl_FragColor=vec4(vL*a*1.3,max(a*.45,b*.62)); }' });
+  const g = new THREE.CircleGeometry(1, 28).rotateX(-Math.PI / 2), mesh = new THREE.InstancedMesh(g, mat, list.length), m = new THREE.Matrix4(), q = new THREE.Matrix4(); mesh.frustumCulled = false; mesh.count = 0; mesh.renderOrder = 4; mesh.visible = false;
+  return { mesh, get count() { return mesh.count; }, crack() { const i = mesh.count; if (i >= list.length) return null; const n = list[i], s = n.r * 0.97; m.copy(n.m).multiply(q.makeRotationY(rn() * 6.283)).multiply(q.makeScale(s, 1, s).setPosition(0, 0.013, 0)); mesh.setMatrixAt(i, m); mesh.instanceMatrix.needsUpdate = true; mesh.count = i + 1; mesh.visible = true; return n; }, clear() { mesh.count = 0; mesh.visible = false; }, dispose() { g.dispose(); mat.dispose(); tex.dispose(); } };
+}

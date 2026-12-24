@@ -31,6 +31,7 @@ export function profile(g, type, x, y, px, color, dir = 1, vscale = 1) {
 }
 /** Little period poster for a mission card: flat inks, sky body, target on the horizon, our boat below. */
 const INK = {
+  storm: { sky: ['#10161c', '#25323b', '#5b6d74'], body: null, sea: ['#31444c', '#1d2d35', '#101b21'], ship: '#0a1013', sub: '#030507', x: .3, y: .3, r: .1 },
   moonlit: { sky: ['#0d1a2b', '#1b3044', '#35506082'], body: '#e9e2c6', sea: ['#16293a', '#0f1e2d', '#0a1520'], ship: '#070d14', sub: '#03060a', x: .7, y: .27, r: .1 },
   tropic: { sky: ['#2f7f95', '#73b3ab', '#e6d9a8'], body: '#fbf0c8', sea: ['#2b8292', '#1c6377', '#12485c'], ship: '#17323b', sub: '#0a1c24', x: .26, y: .22, r: .1 },
   aurora: { sky: ['#071317', '#0d2426', '#1c4640'], body: null, sea: ['#12302f', '#0b2021', '#071516'], ship: '#030809', sub: '#010404', x: .5, y: .3, r: .1 },
@@ -53,13 +54,21 @@ export function poster(g, w, h, env, target, boat) {
   if (env === 'tropic') { g.fillStyle = 'rgba(255,250,225,.75)'; for (const [x, y, s] of [[.72, .2, 1], [.86, .33, .6], [.12, .42, .7]]) { g.beginPath(); g.ellipse(x * w, y * h, w * .13 * s, h * .022 * s, 0, 0, 7); g.ellipse(x * w - w * .03 * s, y * h - h * .02 * s, w * .06 * s, h * .026 * s, 0, 0, 7); g.fill(); } }
   if (env === 'moonlit') { g.fillStyle = 'rgba(12,22,34,.75)'; g.beginPath(); g.ellipse(.6 * w, .33 * h, w * .3, h * .016, 0, 0, 7); g.ellipse(.84 * w, .29 * h, w * .2, h * .012, 0, 0, 7); g.fill(); }
   if (env === 'predawn' || env === 'aurora') { const n = env === 'aurora' ? [.05, '#081618'] : [.17, '#4a4259']; for (let j = 0; j < 2; j++) { g.fillStyle = j ? (env === 'aurora' ? '#050f10' : '#33324a') : n[1]; g.beginPath(); g.moveTo(0, hz); for (let i = 0; i <= 30; i++) { const t = i / 30; g.lineTo(t * w, hz - h * n[0] * (1 - j * .4) * (.45 + .55 * Math.abs(Math.sin(t * 5.1 + 1 + j * 2.2)) + .12 * Math.sin(t * 19 + j))); } g.lineTo(w, hz); g.fill(); } }
-  for (let i = 0; i < 3; i++) { g.fillStyle = c.sea[i]; const y = hz + (h - hz) * [0, .3, .62][i]; g.beginPath(); g.moveTo(0, y); for (let x = 0; x <= w; x += 3) g.lineTo(x, y + (i ? Math.sin(x / w * 19 + i * 2) * h * .008 : 0)); g.lineTo(w, h); g.lineTo(0, h); g.fill(); }
+  if (env === 'storm') stormSky(g, w, h, hz);
+  for (let i = 0; i < 3; i++) { g.fillStyle = c.sea[i]; const y = hz + (h - hz) * [0, .3, .62][i]; g.beginPath(); g.moveTo(0, y); for (let x = 0; x <= w; x += 3) g.lineTo(x, y + (i ? env === 'storm' ? -Math.abs(Math.sin(x / w * (9 - i * 2) + i * 2.3)) * h * .05 + h * .03 : Math.sin(x / w * 19 + i * 2) * h * .008 : 0)); g.lineTo(w, h); g.lineTo(0, h); g.fill(); }
   if (c.body) { g.fillStyle = c.body; for (let i = 0; i < 9; i++) { const y = hz + h * .012 + i * h * .02, l = w * (c.r * 1.7 - i * .012) * (.4 + .6 * ((i * 37) % 10) / 10); g.globalAlpha = .55 - i * .045; g.fillRect(c.x * w - l / 2 + Math.sin(i * 3) * 4, y, l, Math.max(1, h * .006)); } g.globalAlpha = 1; }
   if (!target) return airPoster(g, w, h, hz, c, boat);
   const px = w * Math.min(.8, .42 + dims(target).length / 650); profile(g, target, w * .5 - px * .5 + w * .06, hz + 1, px, c.ship, -1, 1.12);
   g.save(); g.beginPath(); g.rect(0, 0, w, h * .885); g.clip(); profile(g, boat, w * .06, h * .885, w * .62, c.sub, 1, 1.5); g.restore();
   g.strokeStyle = 'rgba(240,235,215,.5)'; g.lineWidth = 1; g.beginPath(); for (let x = w * .03; x < w * .72; x += 2) g.lineTo(x, h * .887 + Math.sin(x * .3) * .8); g.stroke();
+  if (env === 'storm') { g.lineWidth = Math.max(.6, h * .004); for (let i = 0; i < 90; i++) { const x = (i * 61.8) % 113 / 100 * w, y = (i * 38.2) % 97 / 97 * h, l = h * (.05 + (i % 7) * .012); g.strokeStyle = `rgba(214,226,226,${.10 + (i % 4) * .06})`; g.beginPath(); g.moveTo(x, y); g.lineTo(x - l * .42, y + l); g.stroke(); } } // rain
   for (let i = 0; i < w * h / 26; i++) { g.fillStyle = Math.random() < .5 ? 'rgba(255,245,215,.05)' : 'rgba(0,0,0,.07)'; g.fillRect(Math.random() * w, Math.random() * h, 1, 1); } // print grain
+}
+function stormSky(g, w, h, hz) { // torn cloud, and one flash behind the ship
+  const X = .3 * w, q = g.createRadialGradient(X, h * .2, 0, X, h * .3, w * .5); q.addColorStop(0, 'rgba(226,236,226,.62)'); q.addColorStop(.35, 'rgba(170,192,192,.26)'); q.addColorStop(1, 'rgba(120,150,155,0)'); g.fillStyle = q; g.fillRect(0, 0, w, hz);
+  const P = [[.33, .15], [.27, .27], [.32, .30], [.24, .43], [.285, .455], [.225, .62]], line = (p, l) => { g.lineWidth = l; g.beginPath(); p.forEach(([x, y], i) => (i ? g.lineTo(x * w, y * h) : g.moveTo(x * w, y * h))); g.stroke(); };
+  g.lineJoin = 'miter'; g.strokeStyle = 'rgba(250,250,226,.28)'; line(P, h * .035); g.strokeStyle = '#fbfae6'; line(P, h * .013); line([[.32, .30], [.375, .38], [.36, .42], [.40, .49]], h * .006); line([[.24, .43], [.19, .49], [.2, .53]], h * .005);
+  for (const [x, y, s, a] of [[.12, .06, 1.5, .95], [.5, .035, 1.7, .95], [.88, .09, 1.4, .92], [.72, .19, .9, .6], [.05, .22, .8, .55], [.42, .13, .8, .7], [.95, .31, .7, .4]]) { g.fillStyle = `rgba(13,19,24,${a})`; for (const [u, v, r] of [[0, 0, 1], [-.1, .012, .6], [.11, .018, .55]]) { g.beginPath(); g.ellipse((x + u * s) * w, (y + v) * h, w * .16 * s * r, h * .05 * s * r, -.04, 0, 7); g.fill(); } }
 }
 function airPoster(g, w, h, hz, c, boat) { // a bomber over a surfaced boat that shoots back
   g.fillStyle = 'rgba(247,242,222,.62)'; for (const [x, y, s] of [[.2, .2, 1.1], [.88, .44, .8], [.08, .47, .6]]) { g.beginPath(); g.ellipse(x * w, y * h, w * .15 * s, h * .026 * s, 0, 0, 7); g.ellipse(x * w + w * .04 * s, y * h - h * .026 * s, w * .07 * s, h * .034 * s, 0, 0, 7); g.fill(); }

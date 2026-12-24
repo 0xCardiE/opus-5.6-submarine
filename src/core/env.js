@@ -17,7 +17,9 @@ export class Env {
       uCamUnder: F(),                                            // 1 when the camera is below the sea surface
       uUnderFog: { value: new THREE.Vector4(...UNDER_FOG) },     // under water: extinction rgb (1/m), loss of light with depth (1/m)
       uBoomPos: V(), uBoomCol: V(),                              // under-water explosion: place, colour * strength (only the outside camera sees it)
+      uDeckInv: { value: new THREE.Matrix4() }, uDeckBox: { value: new THREE.Vector4(1.25, -2.6, 6.3, 0) }, // world -> own boat; bridge inside the bulwark: half width, front, aft, 1 = the camera stands on the boat
       uFlareDir: V(), uFlareColor: V(), uFlarePos: V(),          // star shell / big fire point light for custom shaders
+      uBoltDir: V(0, 1, 0), uBoltCol: V(), uBoltPos: V(),        // lightning: direction from the camera, colour * strength now (0 = dark), place of the flash in the cloud
     };
     this.exposure = 1; this.set('tropic');
   }
@@ -26,10 +28,11 @@ export class Env {
     this.name = name; this.preset = p; this.exposure = p.exposure;
     dirFrom(p.sunAz, p.sunElev, u.uSunDir.value); dirFrom(p.moonAz, p.moonElev, u.uMoonDir.value);
     u.uKeyDir.value.copy(p.keyIsMoon ? u.uMoonDir.value : u.uSunDir.value);
+    if (p.keyElev !== undefined) dirFrom(p.keyAz, p.keyElev, u.uKeyDir.value); // overcast night: soft light from above, no moon
     if (u.uKeyDir.value.y < 0.03) { u.uKeyDir.value.y = p.aurora ? 0.8 : 0.03; u.uKeyDir.value.normalize(); }
     u.uKeyColor.value.fromArray(p.keyColor).multiplyScalar(p.keyIntensity);
     u.uZenith.value.fromArray(p.zenith); u.uHorizon.value.fromArray(p.horizon); u.uGlow.value.fromArray(p.glow);
-    u.uNight.value = p.night; u.uAurora.value = p.aurora; u.uCloudCover.value = p.cloudCover; u.uFogDensity.value = p.fogDensity; u.uRain.value = p.rain;
+    u.uNight.value = p.night; u.uAurora.value = p.aurora; u.uCloudCover.value = p.cloudCover; u.uFogDensity.value = p.fogDensity; u.uRain.value = p.rain; u.uBoltCol.value.set(0, 0, 0);
     u.uWaterDeep.value.fromArray(p.waterDeep); u.uWaterScatter.value.fromArray(p.waterScatter);
   }
 }
@@ -51,7 +54,8 @@ vec3 skFog(vec3 col, vec3 wp){
   }
   float hav=max(0.,(wp.y+cameraPosition.y)*.5);
   float a=1.-exp(-d*uFogDensity*exp(-hav/140.)); a*=a*.35+.65;
-  return mix(col, skSky(normalize(vec3(dir.x,max(dir.y,.015),dir.z))), clamp(a,0.,1.));
+  dir=normalize(vec3(dir.x,max(dir.y,.015),dir.z)); vec3 s=skSky(dir); if(uBoltCol.g>0.) s-=skBolt(dir)*(1.-smoothstep(0.,1.15,d/max(length(uBoltPos-cameraPosition),900.)));   // the haze before the flash stays darker: ships stand black against the light
+  return mix(col, s, clamp(a,0.,1.));
 }
 #endif
 `;

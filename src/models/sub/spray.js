@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { FOG_GLSL } from '../../core/env.js';
 import { noiseTextures, declare } from './material.js';
-export function createSpray(ctx, max) {
+export function createSpray(ctx, max, light = 0.95) { // light: how much of the sky the water throws back
   const { env } = ctx, g = new THREE.InstancedBufferGeometry(), q = new THREE.PlaneGeometry(1, 1); g.index = q.index; g.setAttribute('position', q.attributes.position); g.setAttribute('uv', q.attributes.uv);
   const A = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4).setUsage(THREE.DynamicDrawUsage), B = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4).setUsage(THREE.DynamicDrawUsage), C = new THREE.InstancedBufferAttribute(new Float32Array(max * 3), 3).setUsage(THREE.DynamicDrawUsage);
   g.setAttribute('iA', A); g.setAttribute('iB', B); g.setAttribute('iV', C); g.instanceCount = 0;
@@ -15,7 +15,7 @@ export function createSpray(ctx, max) {
       void main(){ vec2 p=vU-.5; float r=length(p)*2.; float n=texture2D(uNa,vU*.23+vB.y*vec2(3.7,9.1)).r, f=texture2D(uNa,vU*.8+vB.y*vec2(7.7,1.3)).g, dr=texture2D(uNa,vU*.55+vB.y*5.1).b;
         float a=smoothstep(1.,.15,r+(n-.5)*1.1); a*=smoothstep(.34+.42*vB.x,.72+.22*vB.x,n*.62+f*.48+.16*(1.-r)); a=max(a*.75,smoothstep(.35,.6,dr)*smoothstep(1.,.5,r)*(1.-.6*vB.x)); a*=vB.w*smoothstep(0.,.08,vB.x)*(1.-smoothstep(.45,1.,vB.x)); if(a<.004) discard;
         vec3 v=normalize(vW-cameraPosition); float fw=pow(max(dot(v,uKeyDir),0.),6.); vec3 amb=skSky(vec3(0.,1.,0.))*.55+skSky(normalize(vec3(-v.x,.15,-v.z)))*.45+uHorizon*.25;
-        vec3 col=amb*.95+uKeyColor*(.16+.75*fw)*smoothstep(-.02,.2,uKeyDir.y+.05); gl_FragColor=vec4(skFog(col,vW),a); }` });
+        vec3 col=amb*${light.toFixed(2)}+uKeyColor*(.16+.75*fw)*smoothstep(-.02,.2,uKeyDir.y+.05); gl_FragColor=vec4(skFog(col,vW),a); }` });
   const mesh = new THREE.Mesh(g, mat); mesh.frustumCulled = false; mesh.renderOrder = 6; mesh.castShadow = false;
   const N = Array.from({ length: max }, () => ({ life: 0, age: 1, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, s: 1, gr: 1, st: 0, o: 1, seed: 0, floor: -99 })); let head = 0;
   return {

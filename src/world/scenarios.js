@@ -1,4 +1,4 @@
-// The six missions. Pure data (angles in radians, speeds in knots, metres; x = east, z = south).
+// The seven missions. Pure data (angles in radians, speeds in knots, metres; x = east, z = south).
 // Objective kinds:
 //   sinkTarget  target = ship name | sinkCount amount = number of ships (non-escort) | sinkTonnage amount = tons
 //   escape      reach the circle escape{x,z,r} alive, counts only after all required sink objectives are done
@@ -6,7 +6,7 @@
 //   shootDown   amount = planes shot down by the flak, counts from the start
 // air: { mode:'waves', first, gap:[a,b] (quiet seconds between waves), waves:[[ [type, nation], .. ], ..], repeat (the last n waves come again), skill 0..3, rounds, crew (aim error factor) }
 //   or { mode:'cover', orbit (m), planes:[[type, nation], ..], relief (s), skill } = planes that circle over the ships and attack only what they see
-// Extra keys beyond the contract: seaDepth (open sea bed, m), time (local clock at the start), result (one-line historical score).
+// Extra keys beyond the contract: seaDepth (open sea bed, m), layer ([min, max] depth of the cold water layer, m; the seed picks one), time (local clock at the start), result (one-line historical score).
 const D = Math.PI / 180;
 /** place ships relative to a formation: fwd / right metres from a guide position on heading h */
 const form = (cx, cz, hdg, speed, list) => list.map(([type, nation, name, fwd, right, role, extra]) => {
@@ -19,7 +19,7 @@ const pts = (...a) => a.map(([x, z]) => ({ x, z }));
 export const SCENARIOS = [
   {
     id: 'sc7', title: 'Inside the Columns', date: '18 October 1940', time: '21:30', place: 'North Atlantic, north-west of Ireland',
-    boat: 'type7', boatName: 'U-99', captain: 'Kapit\u00e4nleutnant Otto Kretschmer', env: 'moonlit', terrain: null, difficulty: 2, seaDepth: 1500,
+    boat: 'type7', boatName: 'U-99', captain: 'Kapit\u00e4nleutnant Otto Kretschmer', env: 'moonlit', terrain: null, difficulty: 2, seaDepth: 1500, layer: [58, 92],
     intro: 'A full moon burns through torn cloud, and the horizon is full of ships. Convoy SC 7, slow and heavy with timber, steel and grain, comes toward you in columns. Its few escorts are strangers to each other and none of them has radar. Do not dive. On the surface you are a low shadow, faster than any corvette below. Keep the ships between you and the moon, slip past the screen, and go in between the columns. One torpedo for each ship. Then vanish into the dark before they understand where you are.',
     history: 'SC 7 left Sydney, Nova Scotia, on 5 October 1940. In the night of 18 to 19 October a group of U-boats attacked it together on the surface. Kretschmer took U-99 inside the convoy and fired at short range, and sank six ships. Of the 35 ships that sailed, 20 were lost. The disaster forced the Royal Navy to rebuild its escort tactics.',
     result: 'U-99 sank six ships of SC 7 that night.',
@@ -45,13 +45,13 @@ export const SCENARIOS = [
   },
   {
     id: 'shokaku', title: 'The Crane Falls', date: '19 June 1944', time: '10:52', place: 'Philippine Sea, west of the Marianas',
-    boat: 'gato', boatName: 'USS Cavalla', captain: 'Lieutenant Commander Herman J. Kossler', env: 'tropic', terrain: null, difficulty: 4, seaDepth: 4500,
+    boat: 'gato', boatName: 'USS Cavalla', captain: 'Lieutenant Commander Herman J. Kossler', env: 'tropic', terrain: null, difficulty: 4, seaDepth: 4500, layer: [84, 108],
     intro: 'Masts on the western horizon, then a flat dark deck with aircraft circling above it. She is a Shokaku-class carrier, one of the ships that struck Pearl Harbor, and she steams into the wind to land her planes. It is your first patrol and the sea is bright, calm and clear as glass. Stay at periscope depth and show the scope only for seconds. Slip inside the destroyer screen, fire a full spread from close range, then go deep. They will come for you, and they will not leave soon.',
     history: 'USS Cavalla was on her first war patrol when she met Shokaku during the Battle of the Philippine Sea. At about 11:18 Kossler fired six torpedoes, and at least three hit. Fuel vapour and fires spread through the carrier and she sank a few hours later with more than 1,200 men. Escorts dropped over 100 depth charges in three hours, but Cavalla escaped.',
     result: 'Cavalla sank Shokaku and lived through more than 100 depth charges.',
     player: { x: 0, z: 1500, heading: 320 * D, depth: 13, telegraph: 4 }, torpedoes: 14, gunAmmo: 50, bow: 6, stern: 4,
     ships: form(-4700, 0, 90, 15, [
-      ['carrier', 'jp', 'Shokaku', 0, 0, 'convoy', { isTarget: true }],
+      ['carrier', 'jp', 'Shokaku', 0, 0, 'convoy', { isTarget: true, tons: 25675 }],
       ['destroyer', 'jp', 'Urakaze', 250, 1000, 'escort-flank'], ['destroyer', 'jp', 'Wakatsuki', 1650, -350, 'escort-ahead'],
       ['destroyer', 'jp', 'Hatsuzuki', -150, -1150, 'escort-flank'], ['destroyer', 'jp', 'Isokaze', -1400, 250, 'escort-rear'],
     ]),
@@ -111,7 +111,7 @@ export const SCENARIOS = [
   },
   {
     id: 'conterosso', title: 'Red Count at Sunset', date: '24 May 1941', time: '20:20', place: 'Ionian Sea, off Syracuse, Sicily',
-    boat: 'uclass', boatName: 'HMS Upholder', captain: 'Lieutenant Commander Malcolm D. Wanklyn', env: 'sunset', terrain: null, difficulty: 3, seaDepth: 2200,
+    boat: 'uclass', boatName: 'HMS Upholder', captain: 'Lieutenant Commander Malcolm D. Wanklyn', env: 'sunset', terrain: null, difficulty: 3, seaDepth: 2200, layer: [40, 58],
     intro: 'The sun goes down behind Sicily and the sea turns to copper. Your listening gear is failing, your torpedoes are few, and out of the glare come four tall liners, packed with troops for North Africa. Destroyers weave on both sides of them. They are fast, and you get one chance. Stay submerged on the dark eastern side, where the evening hides your periscope. Let the ships stand black against the sky, close in, and aim for the great two-funnelled liner. After that, only silence and depth will keep you alive.',
     history: 'HMS Upholder attacked a fast troop convoy at dusk on 24 May 1941, with her listening gear out of action and a few torpedoes left. Two hits sank the liner Conte Rosso, which carried 2,729 soldiers and crew. Nearly 1,300 of them died. The escorts dropped 37 depth charges in about 20 minutes. Wanklyn received the Victoria Cross for this patrol. Upholder was lost in April 1942.',
     result: 'Upholder sank the 17,879-ton liner Conte Rosso.',
@@ -130,7 +130,7 @@ export const SCENARIOS = [
   },
   {
     id: 'biscay', title: 'Stay Up and Fight', date: '12 July 1943', time: '13:30', place: 'Bay of Biscay, west of Brest',
-    boat: 'type7', boatName: 'U-441', captain: 'Kapit\u00e4nleutnant G\u00f6tz von Hartmann', env: 'biscay', terrain: null, difficulty: 4, seaDepth: 4200,
+    boat: 'type7', boatName: 'U-441', captain: 'Kapit\u00e4nleutnant G\u00f6tz von Hartmann', env: 'biscay', terrain: null, difficulty: 4, seaDepth: 4200, layer: [36, 54],
     intro: 'Every boat must cross the Bay of Biscay to reach the Atlantic, and aircraft hunt here all day. Your orders are new: do not hide, stay on the surface and fight. U-441 carries extra flak guns and a larger crew for this work. The sky is wide and there is no friend in it. Keep your speed, turn when a plane starts its run, and fire in short bursts. You can dive, but under water you are slow, and the planes will wait. Shoot down two aircraft and reach the western edge of the Bay.',
     history: 'In 1943 U-441 became a "flak boat", built to fight aircraft. On 24 May she shot down a Sunderland, and its crew of eleven died. On 12 July three Beaufighters of 248 Squadron attacked her. Ten of her men were killed and thirteen were wounded, with all officers among them except the doctor, Paul Pfaffinger. He took command and brought the boat home to Brest. The flak boats were soon given up.',
     result: 'U-441 came home under her doctor. The flak boats were a failure.',
@@ -149,6 +149,31 @@ export const SCENARIOS = [
       [['bomber', 'uk'], ['bomber', 'us']],
     ] },
     radar: false, searchlights: false, limit: 12000,
+  },
+  {
+    id: 'sc104', title: 'The Whale in the Storm', date: '13 October 1942', time: '23:50', place: 'North Atlantic, south of Greenland',
+    boat: 'type7', boatName: 'U-221', captain: 'Oberleutnant zur See Hans-Hartwig Trojer', env: 'storm', terrain: null, difficulty: 4, seaDepth: 3200, layer: [66, 96],
+    intro: 'The second night on convoy SC 104. Rain and hail beat on the bridge, the bow goes under in every third sea, and there is no moon. The same sea has broken the radar of HMS Fame, so tonight they have only their eyes. Stay on the surface and go from one rain squall into the next. When lightning opens the sky, everybody sees everything for one second: you, and they. The prize sails last in the ninth column: Southern Empress, a whale factory ship, now full of fuel oil. Get close, fire, and let the storm hide you.',
+    history: 'Convoy SC 104 left New York on 3 October 1942. In the night of 12 to 13 October, in a rough sea, U-221 came through the escort and sank three ships. The next night, in rain and hail, Trojer sank the freighter Susana and hit Southern Empress. He loaded again in the deep, came back, and sank the whale factory ship from 400 metres. The convoy lost eight ships, and the escorts sank two U-boats.',
+    result: 'U-221 sank five ships of SC 104 in two nights.',
+    player: { x: 4000, z: 1050, heading: 276 * D, depth: 0, telegraph: 5 }, torpedoes: 5, gunAmmo: 60, bow: 4, stern: 1,
+    ships: [
+      ...form(0, 0, 68, 7, [
+        ['cargo_large', 'uk', 'Empire Lightning', 620, -820, 'convoy', { tons: 6942 }], ['cargo', 'uk', 'Merchant Royal', 60, -820, 'convoy', { tons: 5008 }], ['tanker', 'uk', 'British Renown', -540, -820, 'convoy', { tons: 6997 }],
+        ['cargo', 'uk', 'Peterston', 600, -270, 'convoy', { tons: 4680 }], ['tanker', 'uk', 'Vinga', 40, -270, 'convoy', { tons: 7321 }], ['cargo', 'uk', 'Campus', -560, -270, 'convoy', { tons: 3667 }],
+        ['cargo', 'uk', 'Llangollen', 640, 280, 'convoy', { tons: 5056 }], ['cargo_large', 'us', 'Susana', 60, 280, 'convoy', { tons: 5929 }], ['tanker', 'uk', 'Southern Empress', -540, 280, 'convoy', { tons: 12398, isTarget: true }],
+        ['cargo_large', 'uk', 'Empire Mersey', 580, 830, 'convoy', { tons: 5791 }], ['cargo', 'uk', 'Nikolina Matkovic', -20, 830, 'convoy', { tons: 3672 }],
+      ]),
+      ...form(0, 0, 68, 8, [
+        ['destroyer', 'uk', 'HMS Fame', 2000, 150, 'escort-ahead'], ['corvette', 'uk', 'HNoMS Montbretia', 250, 1950, 'escort-flank'], ['corvette', 'uk', 'HNoMS Acanthus', 150, -1950, 'escort-flank'], ['corvette', 'uk', 'HNoMS Potentilla', -2300, 500, 'escort-rear'],
+      ]),
+    ],
+    objectives: [
+      { id: 'whale', text: 'Sink the whale factory ship Southern Empress', kind: 'sinkTarget', target: 'Southern Empress' },
+      { id: 'away', text: 'Break contact with the escorts', kind: 'survive' },
+      { id: 'three', text: 'Sink three merchant ships', kind: 'sinkCount', amount: 3, optional: true },
+    ],
+    radar: false, searchlights: true, limit: 16000,
   },
 ];
 export const getScenario = (id) => SCENARIOS.find((s) => s.id === id);

@@ -4,15 +4,17 @@ import { SUB } from '../core/constants.js';
 import { gauss, brg3, waterDepth, cull, inHull } from './util.js';
 import { hitByTorpedo, damageShip, isAfloat } from './damage.js';
 import { damagePlayer } from './player.js';
+import { blastHull } from './leaks.js';
 import { torpedoWakeSeen, onExplosion } from './detection.js';
+import { initTorpedoes, typeOf, takeFromRack, noneLeft, whyNot, makeTorpedo, newShot, endOf, stepShots } from './torpedoes.js';
 
 const G = 9.81, ARM = 250, GYRO = 50 * DEG, TORP_TURN = 0.3, STRAIGHT = 32, FIRE_DEPTH = 26, RELOAD = 32, SHOT_GAP = 2.5;   // SHOT_GAP: s between two torpedo orders, so that fast taps cannot empty the tubes
 export const GUN = { v0: 680, reload: 3.6, y: 3.3, fwd: 9, arc: 155 * DEG, slew: 46 * DEG, elev: 18 * DEG };
 
 export function initWeapons(S) {
-  const boat = S.pl.boat, year = parseInt((String(S.scenario.date).match(/\b(19\d\d)\b/) || [0, 1942])[1], 10);
-  S.wp = { queue: [], nextShot: 0, gunHeld: false, gunOrder: -1, loading: false, gunYaw: 0, gunPitch: 0.02, torpSpeed: boat.torp.speed * KN, torpRange: boat.torp.range, dud: boat.dud(year), err: [0, 0, 0], errT: 0, solT: 0, obs: 0,
+  S.wp = { queue: [], nextShot: 0, gunHeld: false, gunOrder: -1, loading: false, gunYaw: 0, gunPitch: 0.02, err: [0, 0, 0], errT: 0, solT: 0, obs: 0,
     sol: { bearing: 0, runTime: 0, ok: false, reason: '', where: 'bow', gyro: 0 } };
+  initTorpedoes(S);
 }
 
 // ---------------------------------------------------------------- fire control
@@ -66,18 +68,18 @@ export function updateTDC(S, dt) {
 }
 function computeSolution(S) {
   const p = S.world.player, d = p.tdc, w = S.wp, sol = w.sol, est = { x: p.x + Math.sin(d.bearing) * d.range, z: p.z - Math.cos(d.bearing) * d.range, heading: d.heading, speed: d.speed };
-  const b = solveIntercept(p, 'bow', est, w.torpSpeed), hasStern = p.tubes.some((t) => t.where === 'stern'), st = hasStern ? solveIntercept(p, 'stern', est, w.torpSpeed) : null;
-  const rdy = (wh) => p.tubes.some((t) => t.where === wh && t.state === 'ready');
+  const T = typeOf(S), kind = p.torpKind, b = solveIntercept(p, 'bow', est, T.speed), hasStern = p.tubes.some((t) => t.where === 'stern'), st = hasStern ? solveIntercept(p, 'stern', est, T.speed) : null;
+  const rdy = (wh) => p.tubes.some((t) => t.where === wh && t.state === 'ready' && t.kind === kind);
   let best = b;
   if (st && Math.abs(st.gyro) <= GYRO && (!b || Math.abs(b.gyro) > GYRO || (!rdy('bow') && rdy('stern')))) best = st;
   d.solution = sol; sol.ok = false;
   if (!best) { sol.reason = 'Target is too fast to reach'; sol.bearing = d.bearing; sol.runTime = 0; sol.gyro = 0; return; }
   sol.bearing = best.course; sol.runTime = best.T; sol.where = best.where; sol.gyro = best.gyro; sol.run = best.run;
   if (Math.abs(best.gyro) > GYRO) { const need = Math.abs(best.gyro) - GYRO; sol.reason = `Turn the boat ${Math.ceil(need / DEG)}° to ${best.gyro > 0 ? 'starboard' : 'port'}`; }
-  else if (best.run > w.torpRange) sol.reason = `Out of range (${(best.run / 1000).toFixed(1)} km)`;
+  else if (best.run > T.range) sol.reason = `Out of range (${(best.run / 1000).toFixed(1)} km)`;
   else if (best.run < ARM + 40) sol.reason = 'Too close, torpedo will not arm';
   else if (p.depth > FIRE_DEPTH) sol.reason = 'Too deep to fire';
-  else if (!rdy(best.where)) sol.reason = p.tubes.some((t) => t.state === 'loading') ? 'Tubes are loading' : `No ${best.where} tube ready`;
+  else if (!rdy(best.where)) sol.reason = whyNot(S, best.where);
   else { sol.ok = true; sol.reason = d.quality > 0.8 ? 'Solution good' : d.quality > 0.5 ? 'Solution fair, keep watching' : 'Solution weak, keep watching'; }
 }
 
@@ -98,12 +100,12 @@ export function fireTorpedo(S, { bearing } = {}) {
     if (Math.abs(g) > GYRO) { if (Math.abs(gs) <= GYRO && p.tubes.some((t) => t.where === 'stern')) where = 'stern'; else return no('Turn the boat. Bearing is outside the tube arc'); }
     spread = 1.6 * DEG;
   }
-  const ready = p.tubes.filter((t) => t.where === where && t.state === 'ready');
-  if (!ready.length) return no(p.tubes.some((t) => t.where === where && t.state === 'loading') ? 'Tubes are not loaded yet' : p.torpedoes > 0 ? 'No tube ready' : 'No torpedoes left');
-  const n = Math.min(p.salvo, ready.length);
-  for (let i = 0; i < n; i++) w.queue.push({ tube: ready[i], course: wrap2pi(course + (n > 1 ? (i - (n - 1) / 2) * spread * (n === 2 ? 1 : 0.75) : 0)), depth, delay: i * 1.3 });
+  const ready = p.tubes.filter((t) => t.where === where && t.state === 'ready' && t.kind === p.torpKind);
+  if (!ready.length) return no(whyNot(S, where));
+  const n = Math.min(p.salvo, ready.length), shot = newShot(S, n, s ? w.sol.runTime : 0, s ? s.id : null, p.torpKind), draft = s ? s.draft : 0;
+  for (let i = 0; i < n; i++) w.queue.push({ tube: ready[i], course: wrap2pi(course + (n > 1 ? (i - (n - 1) / 2) * spread * (n === 2 ? 1 : 0.75) : 0)), depth, delay: i * 1.3, shot, draft });
   S.say('fire', n > 1 ? `Salvo of ${n}, fire!` : `Tube ${ready[0].id}, fire!`, 'info', 'Torpedo officer', 0.5);
-  w.nextShot = S.world.t + (n - 1) * 1.3 + SHOT_GAP; p.shot = { t: S.world.t, n, tube: ready[0].id, run: s ? w.sol.runTime : 0, weak: !!s && p.tdc.quality < 0.5 };
+  w.nextShot = S.world.t + (n - 1) * 1.3 + SHOT_GAP; p.shot = { t: S.world.t, n, tube: ready[0].id, run: s ? w.sol.runTime : 0, kind: p.torpKind, name: typeOf(S).name, weak: !!s && p.tdc.quality < 0.5 };
   stepQueue(S, 0); return true;
 }
 function stepQueue(S, dt) {
@@ -112,35 +114,37 @@ function stepQueue(S, dt) {
   for (let i = 0; i < w.queue.length; i++) {
     const q = w.queue[i]; q.delay -= dt; if (q.delay > 0 || q.done) continue; q.done = true;
     const stern = q.tube.where === 'stern', o = localToWorld(p, i % 2 ? 1.2 : -1.2, (stern ? -1 : 1) * SUB.length * 0.5), h = wrap2pi(p.heading + (stern ? Math.PI : 0));
-    const t = { id: S.nextId++, x: o.x, z: o.z, depth: Math.max(q.depth, p.depth), setDepth: q.depth, heading: h, course: q.course, speed: w.torpSpeed, owner: 'player', alive: true, run: 0, x0: p.x, z0: p.z, checked: new Set(), dud: S.rng() < w.dud, landT: 0 };
-    S.world.torpedoes.push(t); q.tube.state = 'empty'; q.tube.progress = 0; S.world.stats.fired++;
+    const t = { id: S.nextId++, x: o.x, z: o.z, depth: Math.max(q.depth, p.depth), setDepth: q.depth, heading: h, course: q.course, speed: 0, owner: 'player', alive: true, run: 0, x0: p.x, z0: p.z, checked: new Set(), dud: false, landT: 0 };
+    makeTorpedo(S, t, q.tube.kind, q.shot, q.draft); S.world.torpedoes.push(t); q.tube.state = 'empty'; q.tube.progress = 0; S.world.stats.fired++;
     S.bus.emit('torpedoFired', { torpedo: t, tube: q.tube });
   }
-  if (w.queue.length && w.queue.every((q) => q.done)) w.queue.length = 0;
+  if (w.queue.length && w.queue.every((q) => q.done)) { w.queue.length = 0; noneLeft(S); }
 }
 function stepTubes(S, dt) {
   const p = S.world.player; S.wp.loading = false; if (p.destroyed) return;
   for (const end of ENDS) {
     let cur = null; for (const t of p.tubes) if (t.where === end && t.state === 'loading') { cur = t; break; }
-    if (!cur && p.torpedoes > 0) for (const t of p.tubes) if (t.where === end && t.state === 'empty') { cur = t; t.state = 'loading'; t.progress = 0; p.torpedoes--; break; }
+    if (!cur && p.torpedoes > 0) for (const t of p.tubes) if (t.where === end && t.state === 'empty') { cur = t; t.kind = takeFromRack(p); t.state = 'loading'; t.progress = 0; break; }
     if (!cur) continue;
     S.wp.loading = !p.silent; cur.progress = Math.min(1, cur.progress + dt / RELOAD * (p.silent ? 0.35 : 1) * (p.flooding > 0.4 ? 0.5 : 1));
-    if (cur.progress >= 1) { cur.state = 'ready'; S.bus.emit('tubeLoaded', { tube: cur }); S.say('load', `Tube ${cur.id} loaded`, 'info', 'Torpedo room', 2); }
+    if (cur.progress >= 1) { cur.state = 'ready'; S.bus.emit('tubeLoaded', { tube: cur }); S.say('load', `Tube ${cur.id} loaded${S.wp.types.electric ? `, ${S.wp.types[cur.kind].name}` : ''}`, 'info', 'Torpedo room', 2); }
   }
 }
 const ENDS = ['bow', 'stern'];
 
 export function stepTorpedoes(S, dt) {
-  const w = S.world, list = w.torpedoes; if (S.wp.queue.length) stepQueue(S, dt); stepTubes(S, dt);
+  const w = S.world, list = w.torpedoes; if (S.wp.queue.length) stepQueue(S, dt); stepTubes(S, dt); stepShots(S);
   for (let i = 0; i < list.length; i++) {
     const t = list[i]; if (!t.alive) continue;
     if (t.run > STRAIGHT) t.heading = wrap2pi(t.heading + clamp(wrapPi(t.course - t.heading), -TORP_TURN * dt, TORP_TURN * dt));
     t.x += Math.sin(t.heading) * t.speed * dt; t.z -= Math.cos(t.heading) * t.speed * dt; t.run += t.speed * dt; t.depth = damp(t.depth, t.setDepth, 0.6, dt);
-    if (t.run > S.wp.torpRange) { t.alive = false; S.bus.emit('torpedoExpired', { pos: { x: t.x, y: -t.depth, z: t.z } }); continue; }
+    if (t.run > t.range) { t.alive = false; endOf(S, t, 'gone'); S.bus.emit('torpedoExpired', { pos: { x: t.x, y: -t.depth, z: t.z }, torpedo: t }); continue; }
+    if (t.blowAt && t.run > t.blowAt) { blowEarly(S, t); continue; }
     if (!S.landless && (t.landT -= dt) <= 0) {
       t.landT = 0.15; if (waterDepth(S, t.x, t.z) < t.depth + 0.4) {
         t.alive = false; const pos = { x: t.x, y: -t.depth, z: t.z };
-        if (t.run > ARM && !t.dud) { S.bus.emit('torpedoHit', { pos, ship: null, dud: false }); onExplosion(S, t, null); S.say('land', 'Torpedo hit the shore', 'warn', 'Watch officer', 8); } else S.bus.emit('torpedoExpired', { pos });
+        endOf(S, t, 'gone');
+        if (t.run > ARM && !t.fail) { S.bus.emit('torpedoHit', { pos, ship: null, dud: false, torpedo: t }); onExplosion(S, t, null); S.say('land', 'Torpedo hit the shore', 'warn', 'Watch officer', 8); } else S.bus.emit('torpedoExpired', { pos, torpedo: t });
         continue;
       }
     }
@@ -149,15 +153,23 @@ export function stepTorpedoes(S, dt) {
       const dx = t.x - s.x, dz = t.z - s.z, d2 = dx * dx + dz * dz, h = s.length * 0.5 + 3;
       if (d2 > h * h) { if (d2 < 620 * 620 && !t.checked.has(s.id) && t.run > 120) { t.checked.add(s.id); torpedoWakeSeen(S, t, s); } continue; }
       const l = worldToLocal(s, t.x, t.z);
-      if (!inHull(l.right, l.fwd, s.length, s.beam, 0.8) || t.depth > s.draft - (s.sink ? s.sink.y : 0) + 0.7) continue;
+      if (!inHull(l.right, l.fwd, s.length, s.beam, 0.8)) continue;
+      if (t.depth > s.draft - (s.sink ? s.sink.y : 0) + 0.7) { if (t.fail === 'deep' && !t.under && isAfloat(s)) { t.under = s.id; t.underT = w.t; } continue; }
       t.alive = false; const pos = { x: t.x, y: -t.depth, z: t.z };
       if (t.dud || t.run < ARM) {
-        S.bus.emit('torpedoDud', { pos, ship: s }); S.world.stats.duds = (S.world.stats.duds || 0) + 1;
-        S.say('dud', t.run < ARM ? 'Hit, but too close to arm!' : 'Torpedo hit, but no explosion. A dud!', 'bad', 'Sonar', 1); if (!s.anchored) torpedoWakeSeen(S, t, s, true);
-      } else { S.say('hit', S.rng.pick(['Torpedo hit!', 'Hit! Explosion on the target', 'We have a hit!']), 'good', 'Sonar', 2); hitByTorpedo(S, s, t.x, t.z, t.depth); onExplosion(S, t, s); }
+        w.dudT = w.t; S.bus.emit('torpedoDud', { pos, ship: s, torpedo: t }); endOf(S, t, 'dud'); S.world.stats.duds = (S.world.stats.duds || 0) + 1;
+        S.say('dud', t.run < ARM ? 'Hit, but too close to arm!' : 'She is hit, but no explosion. A dud!', 'bad', 'Sonar', 1); if (!s.anchored) torpedoWakeSeen(S, t, s, true);
+      } else { S.say('hit', S.rng.pick(['Torpedo hit!', 'Hit! Explosion on the target', 'We have a hit!']), 'good', 'Sonar', 2); endOf(S, t, 'hit'); hitByTorpedo(S, s, t.x, t.z, t.depth, t); onExplosion(S, t, s); }
       break;
     }
+    if (t.under && w.t - t.underT > 4 && !t.told) { endOf(S, t, 'deep'); w.stats.duds = (w.stats.duds || 0) + 1; S.say('deep', 'No explosion. It must have gone under her', 'bad', 'Torpedo officer', 2); }
   }
+}
+/** The pistol fires on its own, short of the target. The ship ahead sees the splash and turns. */
+function blowEarly(S, t) {
+  const w = S.world, pos = { x: t.x, y: -t.depth, z: t.z }; t.alive = false; endOf(S, t, 'early'); w.stats.duds = (w.stats.duds || 0) + 1;
+  S.bus.emit('torpedoHit', { pos, ship: null, dud: false, early: true, torpedo: t }); S.say('early', t.due ? 'Too early! It exploded short of her' : 'Too early! It exploded in open water', 'bad', 'Watch officer', 2);
+  let near = null, d = 900; for (const s of w.ships) { const r = dist2d(s, t); if (r < d && isAfloat(s)) { d = r; near = s; } } if (near && !near.anchored) torpedoWakeSeen(S, t, near, true); onExplosion(S, t, near);
 }
 
 // ---------------------------------------------------------------- guns and shells
@@ -266,7 +278,7 @@ export function stepCharges(S, dt) {
 function explodeCharge(S, c) {
   const p = S.world.player, l = worldToLocal(p, c.x, c.z), half = SUB.length * 0.42, f = l.fwd - clamp(l.fwd, -half, half);
   const distance = Math.max(0, Math.hypot(l.right, f, -c.y - (p.depth + 1)) - 2.5);
-  S.bus.emit('depthChargeExplode', { pos: { x: c.x, y: c.y, z: c.z }, distance }); S.dcBoom = S.world.t;
+  S.bus.emit('depthChargeExplode', { pos: { x: c.x, y: c.y, z: c.z }, distance }); S.dcBoom = S.world.t; blastHull(S, distance);
   if (p.destroyed) return;
   let d = 0, leak = 0;
   if (distance < 4.5) { d = S.rng.range(0.5, 0.95); leak = 0.012; }

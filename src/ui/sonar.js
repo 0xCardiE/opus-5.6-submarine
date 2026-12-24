@@ -3,6 +3,7 @@ import { TAU, DEG, KN, clamp, wrapPi, wrap2pi, damp } from '../core/math.js';
 import { C, Surface, bezel, glass, text, polar, hullPath, pad3 } from './draw.js';
 import { dims } from './silhouettes.js';
 import { eachPlane, planeMark, planeColor } from './sky.js';
+import { decoyMarks } from './hiding.js';
 const RINGS = [250, 500, 1000, 2000, 4000, 8000], LOGK = Math.log2(1 + 1 / .22), SWEEP = 7; // seconds per turn
 export const contactColor = (c, target) => (c.escort ? C.red : target ? C.gold : c.type ? C.amber : C.radium);
 export class SonarDial {
@@ -62,6 +63,8 @@ export class SonarDial {
     this._contacts(g, world, H, R, u, sw);
     for (const t of world.torpedoes || []) if (t.alive !== false) { const dx = t.x - p.x, dz = t.z - p.z, r = this.f(Math.hypot(dx, dz)) * R, b = Math.atan2(dx, -dz) - H, h = t.heading - H; const [x, y] = polar(0, 0, r, b); g.strokeStyle = 'rgba(225,250,255,.45)'; g.lineWidth = 1.3 * u; g.beginPath(); g.moveTo(x, y); g.lineTo(x - Math.sin(h) * 10 * u, y + Math.cos(h) * 10 * u); g.stroke(); g.fillStyle = '#eafcff'; g.beginPath(); g.arc(x, y, 2.3 * u, 0, TAU); g.fill(); }
     for (const t of world.depthCharges || []) { const dx = t.x - p.x, dz = t.z - p.z, r = this.f(Math.hypot(dx, dz)) * R; const [x, y] = polar(0, 0, r, Math.atan2(dx, -dz) - H); g.strokeStyle = 'rgba(255,130,90,.8)'; g.lineWidth = 1; g.beginPath(); g.arc(x, y, 2.6 * u, 0, TAU); g.stroke(); }
+    decoyMarks(g, world.decoys, (q) => { const dx = q.x - p.x, dz = q.z - p.z; return polar(0, 0, this.f(Math.hypot(dx, dz)) * R, Math.atan2(dx, -dz) - H); }, 5.2 * u, world.t);
+    if (p.belowLayer) text(g, 'UNDER THE LAYER', 0, R * .7, Math.max(9, 10 * u), { color: '#a9dcf0', ls: .1, halo: 'rgba(5,16,11,.9)', haloW: 3 });
     // aircraft that the lookouts see, their bombs and their torpedoes
     if (world.aircraft) {
       eachPlane(world, (q, d, b) => { const [x, y] = polar(0, 0, this.f(d) * R, b - H); planeMark(g, x, y, q.heading - H, u * 1.05, planeColor(q)); });
@@ -96,6 +99,7 @@ export class SonarDial {
       g.save(); g.translate(x, y); g.rotate(h);
       if (k.speed > .3 && !dead) { const v = (7 + Math.min(k.speed / KN, 30) * .95) * u; g.strokeStyle = col; g.lineWidth = 1.3; g.setLineDash(un ? [2, 3] : []); g.beginPath(); g.moveTo(0, -L / 2); g.lineTo(0, -L / 2 - v); g.stroke(); g.setLineDash([]); g.fillStyle = col; g.beginPath(); g.moveTo(0, -L / 2 - v - 4 * u); g.lineTo(-2.4 * u, -L / 2 - v + 1); g.lineTo(2.4 * u, -L / 2 - v + 1); g.fill(); }
       hullPath(g, L, hw, k.type === 'carrier' ? 'carrier' : 'ship'); if (un) { g.strokeStyle = col; g.setLineDash([2.5, 2]); g.lineWidth = 1.2; g.stroke(); g.setLineDash([]); } else { g.fillStyle = dead ? 'rgba(90,92,86,.7)' : tgt ? '#c98a2c' : col; g.fill(); g.strokeStyle = tgt ? '#fff0b8' : 'rgba(4,10,7,.9)'; g.lineWidth = tgt ? 1.7 : 1; g.stroke(); }
+      if (k.stopped && !dead) { g.rotate(-h); g.strokeStyle = '#ffcf82'; g.lineWidth = 1.3; g.setLineDash([3 * u, 2.4 * u]); g.beginPath(); g.arc(0, 0, L * .5 + 4 * u, 0, TAU); g.stroke(); g.setLineDash([]); g.rotate(h); } // engines stopped: he listens
       if (dead) { g.strokeStyle = '#c9cbbf'; g.lineWidth = 1.2; g.beginPath(); g.moveTo(-5 * u, -5 * u); g.lineTo(5 * u, 5 * u); g.moveTo(5 * u, -5 * u); g.lineTo(-5 * u, 5 * u); g.stroke(); }
       g.restore(); g.globalAlpha = 1;
       if (lk != null && (lk === k.shipId || lk === k.id)) { const q = L * .5 + 8 * u, e = 5.5 * u; g.strokeStyle = '#fff3cf'; g.lineWidth = 1.6; g.beginPath(); for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { g.moveTo(x + i * q, y + j * (q - e)); g.lineTo(x + i * q, y + j * q); g.lineTo(x + i * (q - e), y + j * q); } g.stroke(); }

@@ -27,10 +27,11 @@ export class Mixer {
     const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 30; hp.Q.value = 0.6; const body = ctx.createBiquadFilter(); body.type = 'peaking'; body.frequency.value = 900; body.Q.value = 0.5; body.gain.value = 2.5; hp.connect(body); body.connect(shelf);
     this.trim = G(0.85, hp);                                     // compensates the compressor's built-in make-up gain
     this.duckG = G(1, this.trim); this.talkG = G(1, this.duckG); this.shock = ctx.createBiquadFilter(); this.shock.type = 'lowpass'; this.shock.frequency.value = 20000; this.shock.Q.value = 0.3; this.shock.connect(this.talkG);
-    this.world = G(1, this.shock); this.musicDuck = G(1, this.trim); this.musicVol = G(1, this.musicDuck); this.music = G(1, this.musicVol);
+    this.world = G(1, this.shock); this.hushM = G(1, this.trim); this.musicDuck = G(1, this.hushM); this.musicVol = G(1, this.musicDuck); this.music = G(1, this.musicVol);
     this.outLP = ctx.createBiquadFilter(); this.outLP.type = 'lowpass'; this.outLP.frequency.value = 18000; this.outLP.Q.value = 0.5; this.outLP.connect(this.world);
-    this.sfx = G(1, this.outLP); this.amb = G(1, this.world); this.hydro = G(1, this.world); this.ping = G(1, this.world); this.inside = G(1, this.world); this.ui = G(1, this.trim);
-    this.open = G(0.5, this.amb); this.room = G(0.55, this.inside); // trims for the continuous layers only
+    this.sfx = G(1, this.outLP); this.amb = G(1, this.world); this.hushH = G(1, this.world); this.hydro = G(1, this.hushH); this.hushP = G(1, this.world); this.ping = G(1, this.hushP); this.inside = G(1, this.world); this.ui = G(1, this.trim);
+    this.open = G(0.5, this.amb); this.hushR = G(1, this.inside); this.room = G(0.55, this.hushR); // trims for the continuous layers only; hushM, hushR, hushH: attack.js takes music, machines and screws down
+    const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -8; lim.knee.value = 5; lim.ratio.value = 14; lim.attack.value = 0.001; lim.release.value = 0.11; lim.connect(G(0.92, pre)); const low = ctx.createBiquadFilter(); low.type = 'lowshelf'; low.frequency.value = 88; low.gain.value = -7; low.connect(lim); const mid = ctx.createBiquadFilter(); mid.type = 'peaking'; mid.frequency.value = 235; mid.Q.value = 0.55; mid.gain.value = 5.5; mid.connect(low); this.blast = G(1, mid); this.still = false; // blows on the hull go round the shelf and the slow compressor, so they keep their weight (at 100-400 Hz: small speakers can play it); their own limiter holds a whole pattern
     const verb = (kind, level, to) => { const conv = ctx.createConvolver(), d = impulse(ctx.sampleRate, kind), b = ctx.createBuffer(2, d[0].length, ctx.sampleRate); b.copyToChannel(d[0], 0); b.copyToChannel(d[1], 1); conv.buffer = b; conv.connect(G(level, to)); const s = G(1, conv); return s; };
     this.hull = verb('hull', 0.9, this.world); this.sea = verb('sea', 1.1, this.outLP); this.hall = verb('sea', 1.0, this.music);
   }
@@ -42,6 +43,8 @@ export class Mixer {
   duck(amount = 0.5, hold = 0.4, release = 1.2, at = 0) {
     const t = this.now + at, p = this.musicDuck.gain; p.cancelScheduledValues(t); p.setTargetAtTime(1 - amount, t, 0.05); p.setTargetAtTime(1, t + hold, release / 3);
   }
+  /** A blow on the hull pushes everything else aside for a moment: loud without a higher peak. */
+  blow(k, at = 0) { const t = this.now + at, p = this.duckG.gain; p.cancelScheduledValues(t); p.setTargetAtTime(1 - 0.8 * clamp(k), t, 0.008); p.setTargetAtTime(1, t + 0.18 + 0.25 * k, 0.35 + 0.5 * k); }
   /** The crew speaks: the world steps back for as long as the line lasts. */
   talk(dur) { const t = this.now, p = this.talkG.gain; p.cancelScheduledValues(t); p.setTargetAtTime(0.5, t, 0.04); p.setTargetAtTime(1, t + dur, 0.22); }
   /** Stunned ears after a very near detonation: everything goes dull, then clears. */

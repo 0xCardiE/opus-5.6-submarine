@@ -6,7 +6,7 @@
     "test": "test"
   },
   "scripts": {
-    "test": "node test/sim.test.mjs && node test/scenarios.test.mjs && node test/air.test.mjs && node test/loss.test.mjs && node test/crew.test.mjs && node test/fire.test.mjs",
+    "test": "node test/sim.test.mjs && node test/scenarios.test.mjs && node test/air.test.mjs && node test/loss.test.mjs && node test/crew.test.mjs && node test/fire.test.mjs && node test/torpedoes.test.mjs && node test/hiding.test.mjs && node test/leaks.test.mjs && node test/breakup.test.mjs && node test/life.test.mjs && node test/storm.test.mjs && node test/replay.test.mjs",
     "dev": "node tools/serve.mjs",
     "build": "node tools/credits.mjs && node tools/build.mjs"
   },

@@ -1,6 +1,7 @@
 // What the player's crew knows about the enemy ships.
 import { clamp, damp, wrapPi, wrap2pi, KN, DEG, bearingTo, dist2d } from '../core/math.js';
 import { gauss, lineOfSight, brg3 } from './util.js';
+import { stormSight } from './storm.js';
 
 const STEP = 0.3;
 export function initContacts(S) {
@@ -20,17 +21,17 @@ function estimate(S, c, s) {
   c.x = p.x + Math.sin(b) * r; c.z = p.z - Math.cos(b) * r; c.heading = wrap2pi(s.heading + c.eh * 0.85 * u); c.speed = Math.max(0, s.speed * (1 + c.ev * 0.35 * u)); c.bearing = wrap2pi(b); c.range = r;
 }
 export function visualRange(S, s) {
-  const L = S.light, k = (2700 + 11300 * Math.pow(L, 1.15)) * Math.sqrt(s.height / 24); return k * (s.fire > 0.2 && L < 0.6 ? 1.7 : 1) * (s.light && s.light.on ? 1.6 : 1);
+  const L = S.light + 1.2 * (S.stormLight || 0), k = (2700 + 11300 * Math.pow(L, 1.15)) * Math.sqrt(s.height / 24); return k * (s.fire > 0.2 && L < 0.6 ? 1.7 : 1) * (s.light && s.light.on ? 1.6 : 1);
 }
 function sense(S, s) {
   const w = S.world, p = w.player, v = S.view, d = dist2d(s, p), b = bearingTo(p, s); let c = S.contacts.get(s.id), src = null, str = 0;
   if (s.state === 'sunk') { if (c) S.contacts.delete(s.id); return; }
   const bridge = p.depth < 2.2, scope = !bridge && p.scope > 0.9 && p.depth <= 15.4 && (!v || v.mode === 'periscope'), off = v ? Math.abs(wrapPi(b - v.bearing)) : 0, look = !v || off < Math.max(5 * DEG, v.fov * 0.95);
   if (bridge || (scope && look)) {
-    const R = visualRange(S, s) * (scope ? 0.8 : 1); if (d < R) { let ok = true; if (!S.landless) { if (c && c.losT > w.t) ok = c.los; else { ok = lineOfSight(S, p.x, p.z, s.x, s.z, 8); if (c) { c.los = ok; c.losT = w.t + 2; } } } if (ok) { src = 'visual'; str = clamp(1.25 - d / R); } }
+    const R = visualRange(S, s) * stormSight(S, s) * (scope ? 0.8 : 1); if (d < R) { let ok = true; if (!S.landless) { if (c && c.losT > w.t) ok = c.los; else { ok = lineOfSight(S, p.x, p.z, s.x, s.z, 8); if (c) { c.los = ok; c.losT = w.t + 2; } } } if (ok) { src = 'visual'; str = clamp(1.25 - d / R); } }
   }
   if (!src && p.depth > 2.2 && s.state !== 'dead') {
-    const quiet = 1 - 0.75 * Math.min(1, p.noise * 1.15), base = s.speed < 0.3 ? 900 : (3800 + 6500 * Math.min(1, s.speed / (22 * KN))) * (s.escort ? 0.9 : 1), astern = Math.abs(wrapPi(b - p.heading)) > 155 * DEG ? 0.55 : 1, R = base * quiet * astern * (w.t - (S.dcBoom ?? -99) < 6 ? 0.2 : 1);
+    const quiet = 1 - 0.75 * Math.min(1, p.noise * 1.15), base = s.listening ? 380 : s.speed < 0.3 ? 900 : (3800 + 6500 * Math.min(1, s.speed / (22 * KN))) * (s.escort ? 0.9 : 1), astern = Math.abs(wrapPi(b - p.heading)) > 155 * DEG ? 0.55 : 1, R = base * quiet * astern * (1 - 0.45 * (S.cover || 0)) * (w.t - (S.dcBoom ?? -99) < 6 ? 0.2 : 1);
     if (d < R) { src = 'hydrophone'; str = clamp(1.1 - d / R); }
   }
   if (!src) { if (c) { c.live = false; c.strength = Math.max(0, c.strength - STEP * 0.012); if (c.age > (s.anchored ? 1500 : 260)) S.contacts.delete(s.id); } return; }

@@ -19,7 +19,6 @@ export const P = {
   diesel: preset({ life: 6, s0: 0.35, s1: 3.6, sp: 0.8, ero: 0.35, col: [0.2, 0.21, 0.23], a: 0.065, fi: 0.16, fo: 0.2, drag: 0.9, buoy: 0.4, soft: 0.3 }),
   cordite: preset({ life: 2.1, s0: 0.35, s1: 3.6, sp: 0.5, push: 1.4, col: [0.30, 0.29, 0.27], a: 0.17, fi: 0.02, fo: 0.15, drag: 2.6, buoy: 0.35, heat: 1.0, cool: 16 }),
   corditeFar: preset({ life: 7, s0: 1, s1: 8, sp: 0.5, col: [0.42, 0.38, 0.33], a: 0.62, fi: 0.02, fo: 0.2, drag: 1.9, buoy: 0.35, heat: 1.6, cool: 12 }),
-  trail: preset({ life: 5, s0: 0.5, s1: 3.2, col: [0.07, 0.066, 0.062], a: 0.6, fi: 0.03, fo: 0.3, drag: 0.9, buoy: 0.5, heat: 1.0, cool: 5 }),
   flareSmoke: preset({ life: 12, s0: 0.8, s1: 7, col: [0.45, 0.45, 0.45], a: 0.18, fi: 0.04, fo: 0.2, drag: 0.8, buoy: 0.3 }),
   // fire
   ball: preset({ life: 6.5, s0: 4, s1: 19, sp: 0.4, col: [0.05, 0.042, 0.036], a: 0.96, fi: 0.01, fo: 0.45, drag: 1.5, buoy: 7, heat: 1.45, cool: 0.6, soft: 0.2, spin: 0.2 }),
@@ -37,6 +36,7 @@ export const P = {
   bubs: preset({ kind: K.FROTH, life: 6, s0: 0.35, s1: 1.1, sp: 0.6, col: [0.9, 0.96, 0.98], a: 0.85, fi: 0.03, fo: 0.4, drag: 2.0, buoy: 4.2, wind: 0, soft: 0.1, spin: 0.2, under: 1, ero: 1 }),
   murk: preset({ life: 14, s0: 2.5, s1: 10, sp: 0.5, col: [0.10, 0.16, 0.16], a: 0.22, fi: 0.08, fo: 0.25, drag: 1.2, buoy: 1.0, wind: 0, soft: 0.4, under: 1 }),
   rust: preset({ life: 6, s0: 0.3, s1: 2.0, sp: 0.55, col: [0.13, 0.10, 0.075], a: 0.24, fi: 0.04, fo: 0.2, drag: 1.3, buoy: -0.35, wind: 0, soft: 0.2, under: 1 }),
-  stream: preset({ kind: K.MIST, life: 11, s0: 0.22, s1: 2.6, sp: 0.8, col: [0.5, 0.68, 0.74], a: 0.2, fi: 0.05, fo: 0.45, drag: 1.0, buoy: 2.4, wind: 0, soft: 0.1, under: 1 }),
+  plume: preset({ kind: K.MIST, life: 10, s0: 0.9, s1: 4.6, sp: 0.75, col: [0.46, 0.66, 0.72], a: 0.13, fi: 0.14, fo: 0.3, drag: 0.8, buoy: 2.2, wind: 0, soft: 0.2, under: 1 }),   // veil of fine air that rises from a leak in a wreck
+  fizz: preset({ kind: K.FROTH, life: 7, s0: 0.35, s1: 2.0, sp: 0.6, col: [0.8, 0.92, 0.95], a: 0.34, fi: 0.05, fo: 0.4, drag: 1.4, buoy: 3.2, wind: 0, soft: 0.1, spin: 0.2, under: 1, ero: 1 }), // swarm of very small bubbles
   silt: preset({ life: 26, s0: 3, s1: 16, sp: 0.6, col: [0.10, 0.10, 0.08], a: 0.4, fi: 0.05, fo: 0.3, drag: 0.6, buoy: 0.05, wind: 0, soft: 0.4, under: 1 }),
 };

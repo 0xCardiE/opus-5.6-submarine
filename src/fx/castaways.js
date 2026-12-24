@@ -9,7 +9,7 @@ import { D } from './surface.js';
 const paint = (g, r, gg, b) => { const q = g.index ? g.toNonIndexed() : g, n = q.attributes.position.count, c = new Float32Array(n * 3); for (let i = 0; i < n; i++) { c[i * 3] = r; c[i * 3 + 1] = gg; c[i * 3 + 2] = b; } q.setAttribute('color', new THREE.BufferAttribute(c, 3)); q.deleteAttribute('uv'); return q; };
 const HL = 4, HB = 1.25; // half length and half beam of a ship's boat
 const beamAt = (t) => HB * Math.pow(Math.max(0, 1 - Math.abs(t) ** 2.6), 0.62), sheer = (t) => 0.62 + 0.38 * t * t;
-function boatGeo() { // double-ended clinker boat: every strake laps over the one below
+export function boatGeo() { // double-ended clinker boat: every strake laps over the one below
   const N = 16, S = 6, P = [], pos = [], pt = (t, u, lap) => { const a = u * Math.PI * 0.5, b = beamAt(t) * Math.sin(a) ** 0.72 + lap, top = sheer(t), y = -0.38 + (top + 0.38) * (1 - Math.cos(a)) ** 0.85; return [b, y, t * (HL - 0.22 * (1 - u))]; };
   for (const s of [-1, 1]) for (let j = 0; j < S; j++) for (let i = 0; i < N; i++) { const t0 = i / N * 2 - 1, t1 = (i + 1) / N * 2 - 1, a = pt(t0, j / S, 0.035), b = pt(t1, j / S, 0.035), c = pt(t1, (j + 1) / S, 0), d = pt(t0, (j + 1) / S, 0); for (const q of s > 0 ? [a, c, b, a, d, c] : [a, b, c, a, c, d]) pos.push(q[0] * s, q[1], q[2]); }
   const shell = new THREE.BufferGeometry(); shell.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); shell.computeVertexNormals(); P.push(paint(shell, 0.42, 0.41, 0.37));

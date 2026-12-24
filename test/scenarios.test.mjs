@@ -8,7 +8,7 @@ export function route(t, a, b, need, cell = 50) {
   for (let i = 0; i < q.length; i++) { const k = q[i]; if (k === end) return seen[k] * cell; const cx = k % n, cz = (k / n) | 0; for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const x = cx + dx, z = cz + dz; if (x < 0 || z < 0 || x >= n || z >= n) continue; const m = z * n + x; if (seen[m] >= 0 || t.heightAt(x * cell + B.minX, z * cell + B.minZ) > -need) continue; seen[m] = seen[k] + 1; q.push(m); } }
   return -1;
 }
-ok(SCENARIOS.length === 6, 'six scenarios');
+ok(SCENARIOS.length === 7, 'seven scenarios');
 for (const s of SCENARIOS) {
   const t0 = performance.now(), t = createTerrain(s), ms = performance.now() - t0, P = s.player, names = new Set(s.ships.map((q) => q.name)); let near = 1e9;
   ok(names.size === s.ships.length, s.id + ' duplicate names'); const iw = words(s.intro), hw = words(s.history); ok(iw >= 60 && iw <= 110, `${s.id} intro ${iw} words`); ok(hw >= 40 && hw <= 80, `${s.id} history ${hw} words`);

@@ -2,6 +2,7 @@
 import { clamp, lerp, smoothstep } from '../../core/math.js';
 import { Hull, ends } from './hull.js';
 import * as A from './parts.js';
+import { Kit } from './kit.js';
 import { cruiser } from './merchants.js';
 const { ID, WS, wing } = A;
 /** single-engined carrier aircraft at rest, nose forward, tail-wheel attitude. fold: wing tips up */
@@ -16,6 +17,12 @@ function plane(k, x, y, f, yaw, o = {}) {
     k.set(ID.METAL, c); for (const s of [1, -1]) k.patch([[s * 0.03, 0.15, -l * 0.58], [s * 0.03, 1.35, -l * 0.7], [s * 0.03, 1.3, -l * 0.78], [s * 0.03, 0.12, -l * 0.77]], [s, 0, 0]);
   }), -0.17);
 }
+/** aircraft on the flight deck of a carrier: three types, 16 in the deck park aft and three amidships */
+const PLANES = [{ span: 5.6, len: 9 }, { span: 5.8, len: 10.2, long: 2.0, fold: true }, { span: 7, len: 10.8, long: 2.3, fold: true }];
+export const PARKED = Array.from({ length: 16 }, (_, i) => { const row = Math.floor(i / 3), col = i % 3 - 1; return { x: col * 7.6 + (row % 2 ? 1.2 : -1.2), f: -66 - row * 10.5, yaw: (Math.abs(Math.sin(i * 91.7)) - 0.5) * 0.24 + (row % 2 ? 0.1 : -0.1), v: i < 6 ? 0 : i < 11 ? 1 : 2 }; }).concat([[-3.5, -18], [4.2, -28], [-4, -40]].map(([x, f]) => ({ x, f, yaw: 0.06, v: 0 })));
+export const PARK_Y = 15.05;
+/** one loose aircraft of type v, wheels at the origin, nose toward -z */
+export function planeGeometry(v) { const k = new Kit(1); plane(k, 0, 0, 0, 0, PLANES[v]); return k.build().geo; }
 export function carrier(k, P, d) {
   const L = 257.5, T = d.draft, B = 27.5, FD = 15.0, H = new Hull({ L, B, T, flare: 1.7, sheer: (f) => 8.6 + (f > 20 ? 2.6 * ((f - 20) / 108) ** 2 : 0), stem: (y) => y > 0 ? 8.5 * (1 - clamp(y / 11.2)) ** 1.25 : 8.5 - 4.5 * smoothstep(0.35, 0.95, -y / T), stern: cruiser(T, 10), wl: ends(0.48, 1.75, 1.0, 0.44, 1.8, 1.25), dk: ends(0.4, 1.9, 1.12, 0.3, 2.0, 1.75) });
   k.set(ID.HULL, P.hull); H.body(k, { deckCol: P.deck, nu: 76, ports: 2, interior: 3 }); const fEnd = 113, aEnd = -129.5;
@@ -46,10 +53,9 @@ export function carrier(k, P, d) {
   k.set(ID.METAL, P.up); for (const [f, s] of [[-18, 1], [-46, 1], [-30, -1], [6, -1]]) { const x = s * (hwF(f) + 2.4); k.rod([x, 11.5, f], [x, 27, f], 0.22, 0.12); for (const e of [-1, 1]) k.line([x, 25, f], [x + s * 0.6, 13, f + e * 3], 0.05); k.line([x, 26, f - 1.7], [x, 26, f + 1.7], 0.1); }
   A.groundTackle(k, P, H, 116, (f) => H.dy(f), 1.2); k.both((s) => A.anchor(k, P, s * (H.hb(119, 7.6) + 0.05), 7.6, 119, 1.5)); k.set(ID.METAL, P.up); H.rail(k, L / 2 - 0.6, 96); H.rail(k, -104, -L / 2 + 0.5); k.both((s) => { for (const f of [-108, -118]) A.boat(k, P, s * 4.6, H.dy(f) + 0.7, f, 10, 2.8); });
   k.both((s) => k.rail([[s * hwF(105), FD - 0.1, 104], [s * hwF(82), FD - 0.1, 82]], 0.05, 8)); if (k.q) { for (let i = 0; i < 10; i++) { const f = -108 + i * 8; k.line([-11, FD + 0.12, f], [11, FD + 0.12, f], 0.05, 0.05, [0.05, 0.05, 0.05]); } }
-  // deck park aft
-  const r = (i) => Math.abs(Math.sin(i * 91.7)) ; const park = []; for (let i = 0; i < 16; i++) { const row = Math.floor(i / 3), col = i % 3 - 1; park.push([col * 7.6 + (row % 2 ? 1.2 : -1.2), -66 - row * 10.5, (r(i) - 0.5) * 0.24 + (row % 2 ? 0.1 : -0.1)]); }
-  park.forEach((p, i) => { if (Math.abs(p[0]) > 10) return; plane(k, p[0], FD + 0.05, p[1], p[2], i < 6 ? { span: 5.6, len: 9 } : i < 11 ? { span: 5.8, len: 10.2, long: 2.0, fold: true } : { span: 7, len: 10.8, long: 2.3, fold: true }); }); for (const [x, f] of [[-3.5, -18], [4.2, -28], [-4, -40]]) plane(k, x, FD + 0.05, f, 0.06, { span: 5.6, len: 9 });
-  A.flag(k, -L / 2 + 1, H.dy(-L / 2), 2.2); A.props(k, H, { f: -L / 2 + 20, r: 2.1, y: -6.6, xs: [-8, -3.6, 3.6, 8], rl: 5, rf: -L / 2 + 13, ry0: -9, ry1: -1.5, shaft: 22 }); k.anchors.bow = k.pt(0, H.dy(L / 2), L / 2); k.anchors.stern = k.pt(0, H.dy(-L / 2), -L / 2); k.anchors.deck = k.pt(0, FD, 0); return { H, hawse: [7.6, 119, 0], deckH: 40 };
+  A.flag(k, -L / 2 + 1, H.dy(-L / 2), 2.2); A.props(k, H, { f: -L / 2 + 20, r: 2.1, y: -6.6, xs: [-8, -3.6, 3.6, 8], rl: 5, rf: -L / 2 + 13, ry0: -9, ry1: -1.5, shaft: 22 }); k.anchors.bow = k.pt(0, H.dy(L / 2), L / 2); k.anchors.stern = k.pt(0, H.dy(-L / 2), -L / 2); k.anchors.deck = k.pt(0, FD, 0); 
+  k.bare = { tri: k.idx.length, line: k.li.length }; for (const q of PARKED) plane(k, q.x, FD + 0.05, q.f, q.yaw, PLANES[q.v]); // last, so that the ship can also be drawn without them
+  return { H, hawse: [7.6, 119, 0], deckH: 40 };
 }
 export function battleship(k, P, d) {
   const L = d.length, T = d.draft, B = 27; const bulge = (u, y) => { const m = smoothstep(0.17, 0.3, u) * smoothstep(0.86, 0.72, u); if (y > 1.35) return 0; const h = clamp((y + T * 0.93) / (T * 0.93 + 1.35)); return m * 2.1 * Math.pow(Math.max(0, Math.sin(Math.PI * Math.min(1, h * 0.55 + 0.04))), 0.6) * (1 - smoothstep(0.86, 1, h)); };

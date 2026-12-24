@@ -15,7 +15,7 @@ export class Field {
     const { m, syn, say } = this, now = m.now, p = world?.player;
     if (menu || !p) { if (menu && this.due('wave')) this.again('wave', syn.play('breaker', { g: 0.1, dest: m.amb }, 0.2) * rnd(0.5, 0.8) || 2); return; }
     if (world !== this.world) { this.reset(); this.world = world; this.start = now; }
-    const inHull = view?.mode === 'periscope' || view?.mode === 'control', under = view?.mode === 'outside' && view.outside?.under, open = !inHull && !under, env = ENV_PRESETS[world.scenario?.env] || ENV_PRESETS.tropic, hs = env.sea.hs, storm = clamp(hs / 3), v = clamp(Math.abs(p.speed || 0) / 9.5), b = view?.bearing || 0, hush = p.silent ? 0.35 : 1;
+    const inHull = view?.mode === 'periscope' || view?.mode === 'control', under = view?.mode === 'outside' && view.outside?.under, open = !inHull && !under, env = ENV_PRESETS[world.scenario?.env] || ENV_PRESETS.tropic, hs = env.sea.hs, storm = clamp(hs / 3), v = clamp(Math.abs(p.speed || 0) / 9.5), b = view?.bearing || 0;
     const pan = (q) => Math.sin(wrapPi(bearingTo(p, q) - b)) * 0.9, wet = inHull ? 0.5 : under ? 0.6 : 1;
     // the watch begins; orders carried out
     if (run && !this.hello && now - this.start > 1.6) { this.hello = true; say.say('taking-over-the-watch'); } if (run && hs > 2.2 && !this.seas && now - this.start > 14) { this.seas = true; say.say('heavy-seas-ahead'); }
@@ -25,17 +25,17 @@ export class Field {
     if (this.due('wave')) { const near = open ? 1 : p.depth < 12 ? 0.3 : 0; const T = near ? syn.play('breaker', { g: near * (0.34 + 0.4 * storm), dest: open ? m.amb : m.inside, lp: open ? 0 : 420 }, storm) : 0; this.again('wave', T ? T * rnd(0.38, 0.61) : 1.5); }
     if (open && v > 0.08 && this.due('spray')) { syn.play('spray', { g: 0.4 + 0.5 * v, dest: m.amb }, v); this.again('spray', rnd(0.9, 2.6)); }
     if (open && storm > 0.2 && this.due('wind')) { syn.play('wind', { g: 0.09 + 0.2 * storm, pan: Math.sin(now), dest: m.amb }); this.again('wind', rnd(2.2, 4.5)); }
-    if (open && env.rain && this.due('rain')) { syn.play('rain', { g: env.rain, dest: m.amb }); syn.play('patter', { g: 0.2 * env.rain, dest: m.amb }); this.again('rain', 1.4); }
+    if (open && env.rain && this.due('rain')) { const wet = world.storm?.rain ?? env.rain; syn.play('rain', { g: wet, dest: m.amb }); syn.play('patter', { g: 0.2 * wet, dest: m.amb }); this.again('rain', 1.4); }
     if (inHull && p.depth < 14 && this.due('hullw')) { syn.play('hullWater', { g: 0.2, dest: m.inside }); this.again('hullw', rnd(0.5, 1.6)); }
     // our own diesels: exhaust beats on top of the loop
     if (p.diesel && Math.abs(p.speed) > 0.2 && this.due('diesel')) this.again('diesel', syn.play('diesel', { g: (0.1 + 0.16 * v) * (inHull ? 0.9 : 1), dest: inHull ? m.inside : m.amb, hull: inHull ? 0.2 : 0 }, 0.72 + v * 0.55) ?? 0.5);
     // periscope training gear
     if (view?.mode === 'periscope') { if (this.lastB !== null && Math.abs(wrapPi(b - this.lastB)) > 0.02 && this.due('gear')) { syn.play('rotate', { g: 0.1, dest: m.inside, hull: 0.25 }); this.again('gear', 0.26); } this.lastB = b; } else this.lastB = null;
     // the hull complains: small frame ticks, then long pressure groans with depth
-    if (!open && this.due('frames')) { if (this.t.frames) syn.play('frames', { g: 0.12 + 0.18 * clamp(p.depth / 120), pan: rnd(-0.6, 0.6), dest: m.inside, hull: 0.4 }); this.again('frames', rnd(6, 20) / (1 + p.depth / 90)); }
-    if (!open && p.depth > 25 && this.due('press')) { syn.play('pressure', { g: 0.5 * clamp(p.depth / 130, 0.15, 1.2), pan: Math.sin(now * 0.63), dest: m.inside, hull: 0.5 }); this.again('press', Math.max(3, 15 - p.depth * 0.09) + rnd(0, 6)); }
+    if (!open && !m.still && this.due('frames')) { if (this.t.frames) syn.play('frames', { g: 0.12 + 0.18 * clamp(p.depth / 120), pan: rnd(-0.6, 0.6), dest: m.inside, hull: 0.4 }); this.again('frames', rnd(6, 20) / (1 + p.depth / 90)); }
+    if (!open && !m.still && p.depth > 25 && this.due('press')) { syn.play('pressure', { g: 0.5 * clamp(p.depth / 130, 0.15, 1.2), pan: Math.sin(now * 0.63), dest: m.inside, hull: 0.5 }); this.again('press', Math.max(3, 15 - p.depth * 0.09) + rnd(0, 6)); }
     if (!open && p.flooding > 0.06 && this.due('leak')) { syn.play('leak', { g: 0.12 + 0.35 * clamp(p.flooding), pan: rnd(-0.7, 0.7), dest: m.inside, hull: 0.3 }); this.again('leak', rnd(1.8, 3)); }
-    if (p.repair?.job && !open && this.due('work')) { syn.play('hammer', { g: 0.2 * hush, pan: 0.5, dest: m.inside, hull: 0.7 }); this.again('work', rnd(1.8, 3.4)); }
+    if (p.repair?.job && !open && !m.still && this.due('work')) { syn.play(p.silent ? 'wrench' : 'hammer', { g: p.silent ? 0.05 : 0.2, pan: 0.5, dest: m.inside, hull: 0.7 }); this.again('work', rnd(1.8, 3.4)); }
     // ships near us
     if (this.due('scan')) { this.again('scan', 0.3); const L = this.near; L.length = 0; for (const s of world.ships || []) { const d = dist2d(s, p); if (d < 3600) L.push({ s, d }); } L.sort((x, y) => x.d - y.d); }
     let heard = 0, fire = null; const slow = Math.max(1, view?.timeScale || 1);

@@ -1,0 +1,23 @@
+[
+ {
+  "name": "3D distance functions and smooth minimum",
+  "author": "Inigo Quilez",
+  "url": "https://iquilezles.org/articles/distfunctions/",
+  "license": "not stated on the page; formulas used in own code",
+  "usedFor": "Bodies, heads and hands of the men on the bridge: capsule, ellipsoid and smooth union, made into meshes when a mission loads"
+ },
+ {
+  "name": "Smooth Voxel Terrain, part 2 (naive surface nets)",
+  "author": "Mikola Lysenko (0fps.net), after S. F. F. Gibson",
+  "url": "https://0fps.net/2012/07/12/smooth-voxel-terrain-part-2/",
+  "license": "method only, no code copied",
+  "usedFor": "The step from a distance field to a mesh for the men on the bridge"
+ },
+ {
+  "name": "Spring-It-On: the game developer's spring roll call",
+  "author": "Daniel Holden",
+  "url": "https://theorangeduck.com/page/spring-roll-call",
+  "license": "method only, no code copied",
+  "usedFor": "Exact critically damped springs for the movement of heads, chests and hips"
+ }
+]

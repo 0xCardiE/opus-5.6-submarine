@@ -9,7 +9,7 @@ import { hullShape, buildHull } from './sub/hull.js';
 import { TOWERS } from './sub/tower.js';
 import { GUNS, GUN_EYE, buildGun } from './sub/gun.js';
 import { FLAK_EYE, TRUNNION, MUZZLE, buildFlak, createHeat } from './sub/flak.js';
-import { buildLookout } from './sub/crew.js';
+import { createLookouts } from './sub/lookouts.js';
 import { createSpray } from './sub/spray.js';
 import { markingTexture, markingGeometry } from './sub/decals.js';
 import * as P from './sub/parts.js';
@@ -76,7 +76,8 @@ export function createSubmarine(boat = 'type7', ctx, opts = {}) {
   const rudder = new THREE.Group(); { const a = new Geo(); if (boat === 'type7') for (const s of [-1, 1]) a.at(s * 1.0, 0, 0, () => foil(a, m.hull, 0.09, 1.9, 1.5)); else foil(a, m.hull, 0.12, 2.6, 1.7); rudder.position.set(0, py + 0.1, pz + (boat === 'gato' ? 1.6 : 1.1)); mk(a, rudder, false); group.add(rudder); }
   const planes = [[-half * 0.8, boat === 'uclass' ? 0.3 : -1.9, H.point(-half * 0.8, 0.45)[0] + 0.75], [pz + 0.6, py, sx + 0.55]].map(([z, y, x], i) => { const a = new Geo(); for (const s of [-1, 1]) a.at(s * x, 0, 0, () => foil(a, m.hull, 0.1, 1.9, 1.3), 0, 0, Math.PI / 2); a.rod([-x, 0, 0], [x, 0, 0], 0.08, m.hull, 10); const o = new THREE.Group(); o.position.set(0, y, z); mk(a, o, false); group.add(o); return o; });
   // ---- crew
-  const crew = new THREE.Group(), men = []; if (opts.lookouts !== false) for (const [i, [x, y, z, r]] of T.crew.entries()) { const a = new Geo(); buildLookout(a, m, i ? m.oil : m.oil2, i * 2.3 + 1); const o = new THREE.Group(); o.position.set(x, y, z); o.rotation.y = -r; o.userData.r = -r; mk(a, o); crew.add(o); men.push(o); } group.add(crew);
+  const lid = new THREE.Group(); { const a = new Geo(); P.hatchLid(a, m, T.lid[2]); lid.position.set(0, T.lid[0], T.lid[1]); mk(a, lid); group.add(lid); }
+  const home = new THREE.Vector3(...T.eye), crewMat = opts.lookouts === false ? null : createHullMaterial(env, U, true), crew = crewMat && createLookouts({ boat, material: crewMat, lid, ctx, eye: home.clone(), parent: group });
   // ---- markings
   const emblem = opts.emblem === undefined ? (boat === 'type7' ? 'bull' : null) : opts.emblem, extra = [];
   const mark = (kind, area) => { if (!kind || !area) return; const t = markingTexture(kind), q = markingGeometry(T.O, area, ['bull', 'swordfish', 'horseshoe'].includes(kind)), a = applyEnv(new THREE.MeshStandardMaterial({ map: t, transparent: true, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), env, { key: 'submark', uniforms: { uNa: U.uNa }, fragmentHead: 'uniform sampler2D uNa;', onShader(sh) { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n { vec4 n=texture2D(uNa,vMapUv*.31), f=texture2D(uNa,vMapUv*1.9); diffuseColor.a*=smoothstep(.72,.6,n.r*.5+f.r*.45)*(1.-.7*smoothstep(.3,.55,texture2D(uNa,vMapUv*2.7).b))*.85; diffuseColor.rgb*=.55+.35*f.g; }'); } }); const o = new THREE.Mesh(q, a); o.receiveShadow = true; o.renderOrder = 1; group.add(o); extra.push(t, q, a); };
@@ -91,10 +92,11 @@ export function createSubmarine(boat = 'type7', ctx, opts = {}) {
   // ---- state
   let mode = 'bridge', fRec = 0, fHeat = 0, rec = 0, recV = 0, scope = 0, rud = 0, drain = 0, wet = 1.9, lastDepth = null, spin = 0, t = 0, acc = 0, prevBow = 0, ready = false, bowV = 0, wasHigh = false; const jolt = { r: 0, rv: 0, y: 0, yv: 0, p: 0, pv: 0 }; const pose = { y: 0, pitch: 0, roll: 0 }, v = new THREE.Vector3(), w = new THREE.Vector3(), inv = new THREE.Matrix4(), wash = U.uWash.value, q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), e1 = new THREE.Euler(0, 0, 0, 'YXZ');
   const local = (x, y, z, out) => out.set(x, y, z).applyMatrix4(group.matrixWorld);
-  function update(dt, p) {
-    t += dt; const depth = p.depth || 0, f = 1 - smoothstep(0, 12, depth), h = waves.hullPose(p.x, p.z, p.heading, half * 2, SUB.beam);
-    if (!ready || dt > 0.5) Object.assign(pose, h); else { const k = 1 - Math.exp(-dt * 3); pose.y += (h.y - pose.y) * k; pose.pitch += (h.pitch - pose.pitch) * k; pose.roll += (h.roll - pose.roll) * k; }
-    group.position.set(p.x, -depth + pose.y * f, p.z); group.rotation.set(pose.pitch * f + (p.pitch || 0), -p.heading, -(pose.roll * f + (p.roll || 0)) - Math.sin(t * 0.9) * 0.004 * f);
+  /** world and view: the men on the bridge look at the real contacts */
+  function update(dt, p, world, view) {
+    t += dt; const depth = p.depth || 0, gale = smoothstep(2.6, 4, waves.hs), f = Math.max(1 - smoothstep(0, 12, depth), gale * Math.exp(-depth * 0.045)), h = waves.hullPose(p.x, p.z, p.heading, half * 2, SUB.beam);
+    if (!ready || dt > 0.5) Object.assign(pose, h); else { const k = 1 - Math.exp(-dt * (3 - 1.9 * gale)); pose.y += (h.y - pose.y) * k; pose.pitch += (h.pitch - pose.pitch) * k; pose.roll += (h.roll - pose.roll) * k; }
+    group.position.set(p.x, -depth + pose.y * f, p.z); group.rotation.set(pose.pitch * f + (p.pitch || 0), -p.heading, -(pose.roll * f * (1 + gale) + (p.roll || 0)) - Math.sin(t * 0.9) * 0.004 * f);
     for (let k = 0, n = Math.min(8, Math.ceil(dt / 0.016)), e = Math.min(dt / (n || 1), 0.016); k < n; k++) { jolt.rv += (-jolt.r * 7 - jolt.rv * 1.5) * e; jolt.r += jolt.rv * e; jolt.yv += (-jolt.y * 9 - jolt.yv * 3.2) * e; jolt.y += jolt.yv * e; jolt.pv += (-jolt.p * 6 - jolt.pv * 1.9) * e; jolt.p += jolt.pv * e; }
     group.position.y += jolt.y; group.rotation.z += jolt.r; group.rotation.x += jolt.p;
     // moving parts
@@ -104,7 +106,7 @@ export function createSubmarine(boat = 'type7', ctx, opts = {}) {
     { const off = change < 1 ? smoothstep(0, 0.22, change) * (1 - smoothstep(0.62, 0.92, change)) : 0; fDrum.position.set(-0.5 * off, 0.26 * Math.sin(off * Math.PI / 2) - 0.75 * off * off, 0.18 * off); fDrum.rotation.z = off * 0.9; fDrum.visible = !fk || change < 1 ? off < 0.97 : fk.drum > 0 || fk.rounds > 0; }
     scope = p.scope || 0; const top = lerp(T.mastDown, SUB.scopeTopY, scope); mast.position.y = top; anchors.scopeEye.position.y = top; anchors.scopeEye.position.x = 0;
     rud = damp(rud, p.rudder || 0, 2.5, dt); rudder.rotation.y = -rud * 0.6; const sp = p.speed || 0; spin += sp * dt * 2.1; props[0].rotation.z = spin; props[1].rotation.z = -spin; const dv = clamp((p.vy || 0) * 0.5, -0.45, 0.45); planes[0].rotation.x = dv; planes[1].rotation.x = -dv;
-    for (let i = 0; i < men.length; i++) { const o = men[i]; o.rotation.y = o.userData.r + Math.sin(t * 0.21 + i * 2) * 0.35 + Math.sin(t * 0.083 + i) * 0.25; o.rotation.z = -group.rotation.z * 0.6 + Math.sin(t * 0.7 + i) * 0.008; o.rotation.x = -group.rotation.x * 0.5; } crew.visible = depth < 0.6 && mode !== 'flak' && mode !== 'periscope' && mode !== 'control';
+    crew?.update(dt, p, world, view, group.quaternion); if (crew && mode === 'bridge') crew.captainEye(anchors.bridgeEye.position, home, dt);
     root.updateMatrixWorld(true); U.uBoatInv.value.copy(inv.copy(group.matrixWorld).invert()); U.uBoatRot.value.setFromMatrix4(group.matrixWorld);
     // wetness: high-water mark drains down after surfacing
     const seaL = -group.position.y; if (lastDepth === null) { lastDepth = depth; } if (depth > 2) wasHigh = true; if (wasHigh && depth < 1.0) { wasHigh = false; drain = 1; } if (depth > 1.2) drain = Math.max(drain, 0.6 * (1 - smoothstep(6, 9, depth))); drain = Math.max(0, drain - dt / 14); lastDepth = depth;
@@ -119,10 +121,12 @@ export function createSubmarine(boat = 'type7', ctx, opts = {}) {
     } else { acc = 0; for (let i = 0; i < STATIONS; i++) wash[i] = depth >= 4 ? 1 : wash[i]; }
     spray.update(dt, 0, 0); ready = true;
   }
-  function setView(q) { mode = q; group.visible = q !== 'control'; mast.visible = q !== 'periscope'; }
-  return { group, anchors, update, setView, recoil() { recV = 6.5; },
+  function setView(q) { mode = q; crew?.setMode(q); group.visible = q !== 'control'; mast.visible = q !== 'periscope'; }
+  return { group, anchors, update, setView, crew, recoil() { recV = 6.5; },
+    /** the shot replay puts her where she was; the next update() takes her back */
+    place(at, rot) { group.position.copy(at); group.rotation.set(rot.x, rot.y, rot.z); crew.visible = at.y > -0.6; root.updateMatrixWorld(true); U.uBoatInv.value.copy(group.matrixWorld).invert(); U.uBoatRot.value.setFromMatrix4(group.matrixWorld); },
     /** a near explosion throws the whole boat: side it came from (1 = starboard), above or below, strength 0..1 */
     knock(side, dy, k, fwd = 0) { jolt.rv += side * k * 0.32; jolt.yv -= dy * k * 2.2; jolt.pv += -dy * fwd * k * 0.12; },
-    flakRecoil() { fRec = 1; fHeat = Math.min(1, fHeat + 0.017); }, layout: { gunZ: L.gunZ, deckGunY: yaw.position.y + G.h, muzzle: G.L, length: half * 2 },
-    dispose() { geos.forEach((g) => g.dispose()); mat.dispose(); heat.dispose(); ao.texture.dispose(); extra.forEach((e) => e.dispose()); spray.dispose(); root.removeFromParent(); } };
+    flakRecoil() { fRec = 1; fHeat = Math.min(1, fHeat + 0.017); }, layout: { gunZ: L.gunZ, deckGunY: yaw.position.y + G.h, muzzle: G.L, length: half * 2, bridge: [T.front, T.aft] },
+    dispose() { geos.forEach((g) => g.dispose()); mat.dispose(); crew?.dispose(); crewMat?.dispose(); heat.dispose(); ao.texture.dispose(); extra.forEach((e) => e.dispose()); spray.dispose(); root.removeFromParent(); } };
 }

@@ -7,13 +7,14 @@ export function makeUniforms(noise, vox, atlas) {
   const v4 = () => Array.from({ length: MAXL }, () => new THREE.Vector4()), v3 = () => Array.from({ length: MAXL }, () => new THREE.Vector3());
   return { uNoise: { value: noise }, uVox: { value: vox }, uAtlas: { value: atlas }, uT: { value: 0 }, uWet: { value: 0.25 }, uWaterY: { value: -1 }, uUp: { value: new THREE.Vector3(0, 1, 0) },
     uLPos: { value: v4() }, uLCol: { value: v3() }, uLDir: { value: v4() },          // pos + size | radiant colour | axis + cos(outer) (-2 = omni)
-    uEnvTint: { value: new THREE.Vector3(1, 1, 1) }, uAmb: { value: new THREE.Vector3() }, uLampA: { value: new THREE.Vector3() }, uLampB: { value: new THREE.Vector3() }, uLampC: { value: new THREE.Vector3() }, uLampD: { value: new THREE.Vector3() },
-    uHaze: { value: 0.05 }, uSpPos: { value: new THREE.Vector3() }, uSpDir: { value: new THREE.Vector3(0, -1, 0) }, uSpCol: { value: new THREE.Vector3() }, uSpCos: { value: new THREE.Vector2(0.5, 0.8) }, uSpMat: { value: new THREE.Matrix4() }, uRadium: { value: 0.02 }, uBreath: { value: 0 } };
+    uEnvTint: { value: new THREE.Vector3(1, 1, 1) }, uAmb: { value: new THREE.Vector3() }, uLampA: { value: new THREE.Vector3() }, uLampB: { value: new THREE.Vector3() }, uLampC: { value: new THREE.Vector3() }, uLampD: { value: new THREE.Vector3() }, uLampE: { value: new THREE.Vector3() },
+    uHaze: { value: 0.05 }, uSpPos: { value: new THREE.Vector3() }, uSpDir: { value: new THREE.Vector3(0, -1, 0) }, uSpCol: { value: new THREE.Vector3() }, uSpCos: { value: new THREE.Vector2(0.5, 0.8) }, uSpMat: { value: new THREE.Matrix4() }, uRadium: { value: 0.02 }, uBreath: { value: 0 },
+    uPool: { value: Array.from({ length: 4 }, () => new THREE.Vector4(0, 0, 0, -1)) } }; // wet places under burst pipes: x, z, radius, amount
 }
 export const ROOM_GLSL = /* glsl */`
 precision highp sampler3D;
 uniform sampler2D uNoise, uAtlas; uniform sampler3D uVox; uniform float uT, uWet, uWaterY, uHaze, uRadium; uniform vec3 uUp;
-uniform vec4 uLPos[${MAXL}], uLDir[${MAXL}]; uniform vec3 uLCol[${MAXL}]; uniform vec3 uEnvTint, uAmb, uLampA, uLampB, uLampC, uLampD, uSpPos, uSpDir, uSpCol; uniform vec2 uSpCos; uniform mat4 uSpMat;
+uniform vec4 uLPos[${MAXL}], uLDir[${MAXL}]; uniform vec3 uLCol[${MAXL}]; uniform vec3 uEnvTint, uAmb, uLampA, uLampB, uLampC, uLampD, uLampE, uSpPos, uSpDir, uSpCol; uniform vec2 uSpCos; uniform mat4 uSpMat; uniform vec4 uPool[4];
 const vec3 VMIN=vec3(${G(VOX.min)}), VINV=1./vec3(${G(VOX.size)}); const float VC=${VOX.cell.toFixed(3)};
 float vox(vec3 p,float lod){ return textureLod(uVox,(p-VMIN)*VINV,lod).r; }
 float ign(vec2 p){ return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715)))); }
@@ -31,7 +32,7 @@ vec3 roomHaze(vec3 col,vec3 wp,vec2 frag
  , sampler2DShadow sm
 #endif
 ){ vec3 ro=cameraPosition, rd=wp-ro; float d=length(rd); rd/=max(d,1e-4); vec3 hz=vec3(0.);
-  for(int i=0;i<${MAXL};i++) hz+=uLCol[i]*inscat(ro,rd,d,uLPos[i].xyz,uLPos[i].w)*(uLDir[i].w>-1.5?.25:i==2?.10:.30);
+  for(int i=0;i<${MAXL};i++) hz+=uLCol[i]*inscat(ro,rd,d,uLPos[i].xyz,uLPos[i].w)*(uLDir[i].w>.6?.05:uLDir[i].w>-1.5?.25:i==2?.10:.30);
   // equiangular samples (Kulla & Fajardo, "Importance Sampling of Area Lights in Participating Media") through the shaded lamp's cone, with the real shadow map
   vec3 q=uSpPos-ro; float tl=dot(q,rd), h=sqrt(max(dot(q,q)-tl*tl,1e-4)+.0006); float a=atan(-tl/h), b=atan((d-tl)/h), j=ign(frag), s=0.;
   for(int i=0;i<7;i++){ float t=tl+h*tan(mix(a,b,(float(i)+j)/7.)); vec3 p=ro+rd*t, l=normalize(p-uSpPos); float w=smoothstep(uSpCos.x-.03,uSpCos.y,dot(l,uSpDir)); 
@@ -44,7 +45,7 @@ vec3 roomHaze(vec3 col,vec3 wp,vec2 frag
   return col*exp(-d*uHaze*.6)+hz*uHaze*.0796; }
 `;
 const VH = 'attribute vec4 aMat; attribute float aEm; varying vec4 vM; flat varying float vEm, vTy; varying vec3 vP, vN0, vW, vWN; varying vec2 vUv0;\n';
-export function uberMaterial(U, { breath = false } = {}) {
+export function uberMaterial(U, { breath = false, skin = false } = {}) {
   const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1 });
   m.onBeforeCompile = (sh) => { Object.assign(sh.uniforms, U);
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\n' + VH + (breath ? 'uniform float uBreath;' : ''))
@@ -54,7 +55,8 @@ export function uberMaterial(U, { breath = false } = {}) {
         #ifdef USE_INSTANCING
           wq=instanceMatrix*wq; wn=mat3(instanceMatrix)*wn;
         #endif
-        vW=(modelMatrix*wq).xyz; vWN=mat3(modelMatrix)*wn;`);
+        vW=(modelMatrix*wq).xyz; vWN=mat3(modelMatrix)*wn;`); // a skinned man moves after this point
+    if (skin) sh.vertexShader = sh.vertexShader.replace('#include <skinning_vertex>', '#include <skinning_vertex>\nvW=(modelMatrix*vec4(transformed,1.)).xyz; vWN=mat3(modelMatrix)*mat3(skinMatrix)*normal;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vM; flat varying float vEm, vTy; varying vec3 vP, vN0, vW, vWN; varying vec2 vUv0; uniform mat3 normalMatrix; uniform mat4 modelMatrix;')
       .replace('#include <shadowmap_pars_fragment>', `#include <shadowmap_pars_fragment>
         #if defined(USE_SHADOWMAP) && defined(SHADOWMAP_TYPE_PCF)
@@ -66,6 +68,7 @@ export function uberMaterial(U, { breath = false } = {}) {
         vec4 tri(vec3 p,vec3 w,out vec3 g){ vec4 a=texture2D(uNoise,p.zy),b=texture2D(uNoise,p.xz),c=texture2D(uNoise,p.xy); vec2 ga=a.yz*2.-1., gb=b.yz*2.-1., gc=c.yz*2.-1.;
           g=w.x*vec3(0.,ga.y,ga.x)+w.y*vec3(gb.x,0.,gb.y)+w.z*vec3(gc.x,gc.y,0.); return a*w.x+b*w.y+c*w.z; }`)
       .replace('#include <metalnessmap_fragment>', /* glsl */`
+        float wet=uWet; for(int i=0;i<4;i++) if(uPool[i].w>.001) wet+=uPool[i].w*smoothstep(uPool[i].z,uPool[i].z*.3,length(vW.xz-uPool[i].xy));
         float metalnessFactor=vM.y; int ty=int(vTy+.5); roughnessFactor=vM.x; vec3 bump=vec3(0.); vec3 gN=normalize(vWN)*(gl_FrontFacing?1.:-1.); float ao=voxAO(vW,gN); vec3 emis=vec3(0.);
         vec3 on=normalize(vN0), tw=pow(abs(on),vec3(5.)); tw/=tw.x+tw.y+tw.z; vec3 g1,g2;
         vec4 n1=tri(vP*.55,tw,g1), n2=tri(vP*2.7+.37,tw,g2); float mould=n1.r*.62+n2.r*.38;
@@ -83,19 +86,19 @@ export function uberMaterial(U, { breath = false } = {}) {
         } else if(ty==2){ // chequered deck plate
           vec2 q=vP.xz*17.; vec2 id=floor(q); vec2 f=fract(q)-.5; float s=mod(id.x+id.y,2.)*2.-1.; f=vec2(f.x+s*f.y,f.y-s*f.x)*.7071; vec2 e=f/vec2(.46,.13); float r2=dot(e,e); float lug=smoothstep(1.,.45,r2);
           vec2 gd=(-2.*e/vec2(.46,.13))*step(r2,1.)*step(.35,r2)*.055; gd=vec2(gd.x-s*gd.y,s*gd.x+gd.y)*.7071; float up=step(.7,on.y);
-          float pud=smoothstep(.50,.62,n1.r+uWet*.22+(.5-ao)*.1); 
+          float pud=smoothstep(.50,.62,n1.r+wet*.22+(.5-ao)*.1); 
           alb*=.6+.7*n1.r; alb=mix(alb,alb*.35,1.-smoothstep(.2,.8,ao)); float rub=lug*smoothstep(.35,.6,n1.a+n2.r*.4); metalnessFactor=mix(.55,.95,rub*up); alb=mix(alb,vec3(.42,.40,.37),rub*.7*up);
           roughnessFactor=mix(mix(.55,.33,rub),.07,pud*up); bump=mix(vec3(-gd.x,0.,-gd.y)*up*1.0+g2*.1,g1*.015,pud*.85); alb=mix(alb,alb*.5,pud*.7*up);
         } else if(ty==3||ty==9){ alb*=.62+.7*n2.r; bump=g1*.22+g2*.16; roughnessFactor+=(n2.r-.5)*.25; if(ty==9){ float k=sin((vP.x+vP.z*.6)*760.)*.5+.5; alb*=.86+.2*k; bump+=vec3(cos((vP.x+vP.z*.6)*760.)*.11,0.,0.); }
         } else if(ty==4){ vec4 at=texture2D(uAtlas,vUv0); alb*=at.rgb*at.rgb; emis=at.rgb*at.rgb*uRadium; float sm=smoothstep(.5,.8,n1.r); alb*=1.-.3*sm; roughnessFactor=vM.x+sm*.25+n2.r*.05;
-        } else if(ty==5){ vec3 le=vEm<1.5?uLampA:vEm<2.5?uLampB:vEm<3.5?uLampC:uLampD; float f=max(dot(normalize(cameraPosition-vW),gN),0.); emis=le*(.35+.65*f*f*f); 
+        } else if(ty==5){ vec3 le=vEm<1.5?uLampA:vEm<2.5?uLampB:vEm<3.5?uLampC:vEm<4.5?uLampD:uLampE; float f=max(dot(normalize(cameraPosition-vW),gN),0.); emis=le*(.35+.65*f*f*f); 
         } else if(ty==6){ float gr=texture2D(uNoise,vec2(vP.x*2.6+vP.y*2.,vP.z*.24)).r; alb*=.45+1.1*gr; bump=g2*.04; roughnessFactor+=(gr-.5)*.3;
         } else if(ty==7){ alb*=.7+.5*n2.r; bump=g2*.10; }
         else { bump=g2*.04; }
         // condensation beads + film on cold paint and steel; everything below the flood line is soaked
         float soak=smoothstep(.10,-.02,dot(vW,uUp)-uWaterY+(n1.r-.5)*.12); 
-        if(ty<2){ float bead=smoothstep(.30,.12,texture2D(uNoise,(tw.x>.5?vP.zy:tw.y>.5?vP.xz:vP.xy)*3.1).a)*smoothstep(.62-uWet*.3,.8-uWet*.25,n1.r+.12); roughnessFactor=mix(roughnessFactor,.10,bead*.8); bump+=g2*bead*.35;
-          float film=smoothstep(.52,.66,texture2D(uNoise,vec2((vP.x+vP.z)*3.1,vP.y*.22+uT*.012)).r+uWet*.18-.06)*(1.-abs(on.y)*.8)*(.15+.85*flatK); roughnessFactor=mix(roughnessFactor,.16,film*.7); alb*=1.-film*.25; }
+        if(ty<2){ float bead=smoothstep(.30,.12,texture2D(uNoise,(tw.x>.5?vP.zy:tw.y>.5?vP.xz:vP.xy)*3.1).a)*smoothstep(.62-wet*.3,.8-wet*.25,n1.r+.12); roughnessFactor=mix(roughnessFactor,.10,bead*.8); bump+=g2*bead*.35;
+          float film=smoothstep(.52,.66,texture2D(uNoise,vec2((vP.x+vP.z)*3.1,vP.y*.22+uT*.012)).r+wet*.18-.06)*(1.-abs(on.y)*.8)*(.15+.85*flatK); roughnessFactor=mix(roughnessFactor,.16,film*.7); alb*=1.-film*.25; }
         roughnessFactor=mix(roughnessFactor,.12,soak*.85); alb*=1.-soak*.5;
         diffuseColor.rgb=alb; roughnessFactor=clamp(roughnessFactor,.06,1.);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
@@ -116,5 +119,5 @@ export function uberMaterial(U, { breath = false } = {}) {
           gl_FragColor.rgb=roomHaze(gl_FragColor.rgb,vW,gl_FragCoord.xy);
         #endif`);
   };
-  m.customProgramCacheKey = () => 'sk-interior' + (breath ? 'b' : ''); return m;
+  m.customProgramCacheKey = () => 'sk-interior' + (breath ? 'b' : '') + (skin ? 's' : ''); return m;
 }

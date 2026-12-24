@@ -5,20 +5,22 @@ import { C, Surface, text, polar, pad3, mmss, plate } from './draw.js';
 import { contactColor } from './sonar.js';
 import { dims } from './silhouettes.js';
 import { Sky, eachPlane, planeMark, planeColor } from './sky.js';
+import { drawStopwatch } from './stopwatch.js';
 const STEPS = [.05, .1, .2, .5, 1, 2, 5, 10], ARC = 50 * DEG, GUN_V = 680, G = 9.81;
 // soft dark plate that keeps the firing advice readable over glitter
 const shade = (g, x, y, U) => { g.save(); g.translate(x, y); g.scale(1, .2); const w = 190 * U, k = g.createRadialGradient(0, 0, 0, 0, 0, w); k.addColorStop(0, 'rgba(2,6,8,.62)'); k.addColorStop(.6, 'rgba(2,6,8,.45)'); k.addColorStop(1, 'rgba(2,6,8,0)'); g.fillStyle = k; g.fillRect(-w, -w, 2 * w, 2 * w); g.restore(); };
+const caps = (n = '') => (n.startsWith('G7') ? n : n.toUpperCase());   // G7a and G7e differ only in a small letter
 export const targetContact = (w) => { const id = w.player.tdc?.targetId; return id == null ? null : w.contacts.find((c) => c.shipId === id || c.id === id) || null; };
 /** What must the captain do to hit the locked target? {text, sub, tone, turn} */
 export function firingAdvice(world) {
   const p = world.player, t = p.tdc || {}, s = t.solution, c = targetContact(world), F = p.shot;
-  if (F && world.t - F.t < 3) return { text: F.n > 1 ? `SALVO OF ${F.n} AWAY` : `TUBE ${F.tube} AWAY`, sub: F.run ? `${F.weak ? 'WEAK SOLUTION   ' : ''}REACHES HER IN ${mmss(F.run)}` : 'AIMED BY EYE, NO TARGET LOCKED', tone: 'good', turn: 0, fired: true };
+  if (F && world.t - F.t < 3) return { text: F.n > 1 ? `SALVO OF ${F.n} AWAY` : `TUBE ${F.tube} AWAY`, sub: F.run ? `${F.weak ? 'WEAK SOLUTION   ' : ''}${caps(F.name)}   REACHES HER IN ${mmss(F.run)}` : `${caps(F.name)}   AIMED BY EYE, NO TARGET LOCKED`, tone: 'good', turn: 0, fired: true };
   if (t.targetId == null || !c) return { text: 'NO TARGET LOCKED', sub: 'POINT AT A SHIP AND PRESS L', tone: 'dim', turn: 0 };
   if (s && s.gyro != null) { // the sim's fire control knows the tube and the gyro angle
-    const q = Math.round((t.quality || 0) * 100), over = Math.abs(s.gyro) - ARC, run = s.runTime ? `RUN ${mmss(s.runTime)}   ` : '';
+    const q = Math.round((t.quality || 0) * 100), over = Math.abs(s.gyro) - ARC, run = s.runTime ? `${caps(world.torpedoTypes?.[p.torpKind]?.name)}   RUN ${mmss(s.runTime)}   ` : '';
     if (over > 0) { const d = Math.ceil(over / DEG); return { text: `TURN ${d}° TO ${s.gyro > 0 ? 'STARBOARD' : 'PORT'}`, sub: `TUBES DO NOT BEAR   SOLUTION ${q}%`, tone: 'warn', turn: Math.sign(s.gyro) * d }; }
     if (!s.ok) return { text: `SOLUTION ${q}%`, sub: String(s.reason || 'HOLD FIRE').toUpperCase(), tone: 'warn', turn: 0 };
-    return { text: `SOLUTION ${q}%`, sub: `${run}${s.where === 'stern' ? 'STERN TUBES' : 'BOW TUBES'}   ${q >= 60 ? 'READY TO FIRE' : 'HOLD THE VIEW ON HER'}`, tone: q >= 60 ? 'good' : 'dim', turn: 0 };
+    return { text: `SOLUTION ${q}%`, sub: `${run}${s.where === 'stern' ? 'STERN TUBES' : 'BOW TUBES'}   ${q >= 60 ? 'READY' : 'HOLD THE VIEW ON HER'}`, tone: q >= 60 ? 'good' : 'dim', turn: 0 };
   }
   const aim = wrapPi((s?.bearing ?? c.bearing) - p.heading), ready = (w) => p.tubes.some((q) => q.where === w && q.state === 'ready'), sternOnly = !ready('bow') && ready('stern'), off = sternOnly ? wrapPi(aim - Math.PI) : aim;
   const bears = Math.abs(off) <= ARC || (ready('stern') && Math.abs(wrapPi(aim - Math.PI)) <= ARC), q = Math.round((t.quality || 0) * 100), run = s?.runTime ? `RUN ${mmss(s.runTime)}` : '';
@@ -34,7 +36,7 @@ export class Optics {
     const s = this.s; s.size(W, H, Math.min(2, Math.max(1, Math.sqrt(3.4e6 / (W * H))))); const g = s.begin(), m = view.mode; if (m === 'control' || m === 'menu' || m === 'outside') { if (m === 'control') this.tape(g, world, world.player.heading, W, U, true); return; }
     const f = (H / 2) / Math.tan((view.fov || .8) / 2); this.f = f;
     if (m === 'periscope') this.periscope(g, world, view, W, H, U, f);
-    else { if (view.binoculars) this.binoculars(g, W, H, f, U); if (m === 'gun') { this.gun(g, view, W, H, f, U); const q = world.player.gun, dx = Math.tan(clamp(wrapPi(world.player.heading + q.yaw - view.bearing), -1.2, 1.2)) * f, dy = -Math.tan(q.pitch - view.pitch) * f; if (q.lag > .01) this.line(g, '#ffc56b', 1.4, () => g.rect(W / 2 + dx - 7 * U, H / 2 + dy - 7 * U, 14 * U, 14 * U)); } this.sky.px = world.player.x; this.sky.pz = world.player.z; this.sky.marks(g, world, view, W, H, f, U); if (m === 'flak') this.sky.flak(g, world, view, W, H, U); else this.marks(g, world, view, W, H, f, U); this.tape(g, world, view.bearing, W, U); if (view.zoom > 1.05) text(g, `×${view.zoom.toFixed(1)}`, W / 2, 66 * U, 14 * U, { color: C.ivory, halo: 'rgba(0,0,0,.6)', ls: .05 }); const a = m === 'bridge' ? firingAdvice(world) : null; if (a && (a.fired || world.player.tdc?.targetId != null)) { shade(g, W / 2, H * .70 + 9 * U, U); text(g, a.text, W / 2, H * .70, 21 * U, { color: TONE[a.tone], halo: 'rgba(0,0,0,.65)', ls: .08 }); text(g, a.sub, W / 2, H * .70 + 21 * U, 12.5 * U, { color: TONE.dim, halo: 'rgba(0,0,0,.65)', ls: .1 }); } }
+    else { if (view.binoculars) this.binoculars(g, W, H, f, U); if (m === 'gun') { this.gun(g, view, W, H, f, U); const q = world.player.gun, dx = Math.tan(clamp(wrapPi(world.player.heading + q.yaw - view.bearing), -1.2, 1.2)) * f, dy = -Math.tan(q.pitch - view.pitch) * f; if (q.lag > .01) this.line(g, '#ffc56b', 1.4, () => g.rect(W / 2 + dx - 7 * U, H / 2 + dy - 7 * U, 14 * U, 14 * U)); } this.sky.px = world.player.x; this.sky.pz = world.player.z; this.sky.marks(g, world, view, W, H, f, U); if (m === 'flak') this.sky.flak(g, world, view, W, H, U); else this.marks(g, world, view, W, H, f, U); this.tape(g, world, view.bearing, W, U); if (view.zoom > 1.05) text(g, `×${view.zoom.toFixed(1)}`, W / 2, 66 * U, 14 * U, { color: C.ivory, halo: 'rgba(0,0,0,.6)', ls: .05 }); if (m === 'bridge') drawStopwatch(g, s, world, W / 2 - 292 * U, H * .70 + 8 * U, 19 * U, U); const a = m === 'bridge' ? firingAdvice(world) : null; if (a && (a.fired || world.player.tdc?.targetId != null)) { shade(g, W / 2, H * .70 + 9 * U, U); text(g, a.text, W / 2, H * .70, 21 * U, { color: TONE[a.tone], halo: 'rgba(0,0,0,.65)', ls: .08 }); text(g, a.sub, W / 2, H * .70 + 21 * U, 12.5 * U, { color: TONE.dim, halo: 'rgba(0,0,0,.65)', ls: .1 }); } }
   }
   line(g, col, w, path) { g.beginPath(); path(); g.strokeStyle = 'rgba(0,0,0,.5)'; g.lineWidth = w + 1.6; g.stroke(); g.strokeStyle = col; g.lineWidth = w; g.stroke(); }
   _reticle(g, w, f, U) {
@@ -60,7 +62,7 @@ export class Optics {
     text(g, rd === 0 ? 'DEAD AHEAD' : rd === 180 ? 'DEAD ASTERN' : `${rd}° ${rel > 0 ? 'STARBOARD' : 'PORT'} OF THE BOW`, cx, cy - R * .69, 11.5 * U, { color: TONE.dim, halo: 'rgba(0,0,0,.55)', ls: .1 });
     text(g, `×${(1.5 * (view.zoom || 1)).toFixed(1).replace('.0', '')}`, cx + R * .74, cy - R * .36, 17 * U, { color: C.ivory, halo: 'rgba(0,0,0,.55)', ls: .05 });
     const a = firingAdvice(world); shade(g, cx, cy + R * .70 + 9 * U, U); text(g, a.text, cx, cy + R * .70, 21 * U, { color: TONE[a.tone], halo: 'rgba(0,0,0,.65)', ls: .08 }); text(g, a.sub, cx, cy + R * .70 + 21 * U, 12 * U, { color: TONE.dim, halo: 'rgba(0,0,0,.65)', ls: .1 });
-    const own = (world.torpedoes || []).filter((t) => t.alive !== false && t.owner === 'player'); if (own.length) text(g, `${own.length} IN THE WATER   ${mmss(Math.max(...own.map((t) => (t.t ?? (t.run || 0) / Math.max(1, t.speed || 20)))))}`, cx, cy + R * .70 + 40 * U, 12 * U, { color: '#cfeef5', halo: 'rgba(0,0,0,.65)', ls: .08 });
+    drawStopwatch(g, s, world, cx - R * .62, cy + R * .5, 19 * U, U);
     g.restore();
   }
   marks(g, world, view, W, H, f, U) { // carets over sighted ships, bracket on the locked one, lead mark

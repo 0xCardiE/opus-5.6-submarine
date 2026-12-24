@@ -39,6 +39,11 @@ export class Undersea {
     for (let j = 0; j < 40 * k; j++) { const f = clamp(f0 + (R() + R() - 1) * 26, -half, half), w = SUB.beam * 0.5 * Math.sqrt(Math.max(0.05, 1 - (f / (half * 1.06)) ** 2)), o = side * w * rr(0.6, 1.05), y = -p.depth + rr(-3.2, 1.4); ps.spawn(P.rust, p.x + h.x * f - h.z * o, y, p.z + h.z * f + h.x * o, -h.z * side * rr(0.3, 1.6), rr(-0.5, 0.3), h.x * side * rr(0.3, 1.6), rr(0.6, 1.3), R() * 0.2); }
     if (k > 0.3) this.jobs.push({ t: 0, life: 2 + 5 * k, f: f0, side, k, acc: 0, p }); if (this.jobs.length > 6) this.jobs.shift(); this.onKnock?.(side, Math.sign(dy) || 1, k, f0 / half);
   }
+  /** charges that sink: a thread of bubbles stands above each drum and shows from where it comes */
+  sink(dt, world, cam) {
+    for (const c of world.depthCharges) { if (c.state !== 'sinking' || c.alive === false || Math.hypot(c.x - cam.position.x, c.y - cam.position.y, c.z - cam.position.z) > 260) continue; const deep = clamp(-c.y / 9), n = dt * (11 + 26 * (1 - deep)), q = world.t * 1.9 + c.id * 1.7; // much air at the surface, less below
+      for (let k = n + R(); k > 1; k--) { const i = this.ps.spawn(P.bubs, c.x + 0.35 * Math.sin(q * 0.7) + rr(-0.25, 0.25), c.y + rr(0.2, 0.9), c.z + rr(-0.25, 0.25), rr(-0.35, 0.35), rr(-1.6, 0.2), rr(-0.35, 0.35), rr(0.42, 0.8)); this.ps.buoy[i] *= rr(0.25, 0.8); this.ps.life[i] *= rr(0.9, 1.5); } }
+  }
   update(dt, cam, uw) {
     const u = this.u, g = this.g.array, h = this.h.array, pc = cam.position; let any = false, best = 0; u.uBoomCol.value.set(0, 0, 0); this.shock.w = 0;
     for (let i = 0; i < POOL; i++) {

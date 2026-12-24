@@ -5,7 +5,7 @@ import { ENV_PRESETS } from '../core/envpresets.js';
 export const gauss = (r) => (r() + r() + r() - 1.5) * 2; // sd ~1, limited to +-3
 export const brg3 = (a) => { const d = Math.round(wrap2pi(a) / DEG) % 360; return String(d).padStart(3, '0'); };
 
-const LIGHT = { tropic: 1, sunset: 0.7, predawn: 0.22, moonlit: 0.18, aurora: 0.12 };
+const LIGHT = { tropic: 1, sunset: 0.7, predawn: 0.22, moonlit: 0.18, aurora: 0.12, storm: 0.13 };
 /** Daylight 0..1 that the lookouts have, from the environment preset. */
 export function lightLevel(name) {
   if (LIGHT[name] !== undefined) return LIGHT[name];

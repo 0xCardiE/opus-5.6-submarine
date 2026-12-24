@@ -1,6 +1,7 @@
 // The sound bank: every effect and loop is a recipe (rng, variant) => Float32Array at SR. Baked lazily, a few ms each.
 // Explosions follow the layer idea of Farnell, Designing Sound, practical 31 (shock front, blast, fireball, pressure wave).
 import { TAU, clamp, lerp, smoothstep } from '../core/math.js';
+import { ATTACK } from './attackbank.js';
 import { SR, buf, rng, ex, sat, sweep, ar, bell, LP1, SVF, pinkGen, drift, layer, noiseLayer, modal, resonate, stickSlip, finish, loopify } from './dsp.js';
 
 const plate = (r, f, n, a = 1, d = 0.5, spread = 1.62) => Array.from({ length: n }, (_, i) => [f * Math.pow(i + 1, spread * 0.72) * r.range(0.95, 1.06), a * Math.pow(0.8, i) * r.range(0.6, 1), d * Math.pow(0.84, i) * r.range(0.7, 1.2)]);
@@ -24,6 +25,7 @@ function boom(r, { dur, size = 1, crack = 1, bright = 5000, dark = 110, fire = 0
 }
 
 export const RECIPES = {
+  ...ATTACK,
   // ---------- explosions ----------
   explosion: { n: 2, g: (r) => finish(boom(r, { dur: 4.2, size: 1.3, debris: 0.12 }), 1, 0.0003, 0.8) },
   bigExplosion: { n: 1, g: (r) => { const o = buf(6.5), a = boom(r, { dur: 5, size: 1.8, bright: 3500, dec: 0.6, drive: 2.8 }), b = boom(r, { dur: 4, size: 1.4, crack: 0.5, dec: 0.5 }), c = boom(r, { dur: 3.5, size: 1.5, crack: 0.2, bright: 2000, dec: 0.6 });
@@ -35,13 +37,6 @@ export const RECIPES = {
     noiseLayer(o, r, 0.7, 5, 'bp', (t) => sweep(900, 2400, t, 1.2), 0.5, (t) => 0.32 * bell(t, 0, 5, 0.45) * ex(t, 1.7)); return finish(o, 1, 0.0005, 1); } },
   // depth charge: pistol click, detonation, gas-bubble pulse, water rushing back
   dcClick: { n: 3, g: (r) => { const o = buf(0.22); noiseLayer(o, r, 0, 0.02, 'bp', 3200, 1.2, (t) => ex(t, 0.0018)); modal(o, 0, plate(r, 1450, 5, 0.5, 0.03)); modal(o, 0.011, plate(r, 2100, 4, 0.3, 0.02)); return finish(o); } },
-  dcNear: { n: 3, g: (r) => { const o = buf(5.5), a = boom(r, { dur: 4, size: 2.1, crack: 1.2, bright: 5200, dark: 70, dec: 0.42, drive: 3.4 });
-    layer(o, 0, 4, (_, i) => a[i]); const T = 0.52 + r() * 0.14; sub(o, T, 46, 24, 0.2, 0.32, 0.55, 0.05); noiseLayer(o, r, T, 1.6, 'lp', (t) => sweep(420, 70, t, 0.3), 1, (t) => 1.1 * ar(t, 0.05, 0.3));
-    noiseLayer(o, r, 0.12, 5.2, 'bp', (t) => 300 + 500 * bell(t, 0, 5, 0.4), 0.6, (t) => 0.42 * bell(t, 0, 5.2, 0.35) * ex(t, 1.5), pinkGen(r));
-    resonate(o, stickSlip(r, 1.2, () => 38, (t) => ex(t, 0.4)), HULL, 0.03, 0.05); return finish(o, 1, 0.0004, 1); } },
-  dcFar: { n: 3, g: (r) => { const o = buf(5.5), pk = pinkGen(r), d = drift(r, 5);
-    for (const [t0, g] of [[0, 1], [0.17 + r() * 0.1, 0.5], [0.55 + r() * 0.1, 0.45], [0.95 + r() * 0.25, 0.25]]) { sub(o, t0, 62, 29, 0.25, 0.4, g, 0.02); noiseLayer(o, r, t0, 2.6, 'lp', (t) => sweep(600, 80, t, 0.25), 0.9, (t) => g * 1.6 * ar(t, 0.012, 0.35)); }
-    noiseLayer(o, r, 0.1, 5.4, 'lp', (t) => sweep(260, 60, t, 1.2), 0.8, (t) => 1.3 * ar(t, 0.3, 1.3) * (0.8 + 0.4 * d()), pk); return finish(shape(o, 1.4), 1, 0.002, 1.2); } },
   pressureWave: { n: 2, g: (r) => { const o = buf(3); sub(o, 0, 34, 21, 0.5, 0.6, 1, 0.12); sub(o, 0.45, 29, 19, 0.5, 0.45, 0.6, 0.15); noiseLayer(o, r, 0, 3, 'lp', (t) => sweep(210, 45, t, 0.7), 1.2, (t) => 1.6 * ar(t, 0.1, 0.55)); return finish(o, 1, 0.01, 0.6); } },
   rattle: { n: 3, g: (r) => { const o = buf(1.9); let t = 0.02; while (t < 1.5) { const k = ex(t, 0.45); modal(o, t, plate(r, r.pick([480, 730, 1150, 1700, 2600, 3300]) * r.range(0.93, 1.07), 4, k * r.range(0.25, 1), r.range(0.02, 0.09))); t += r.range(0.012, 0.05) * (1 + t * 2.2); } return finish(o, 1, 0.001, 0.3); } },
   glass: { n: 3, g: (r) => { const o = buf(1.3); noiseLayer(o, r, 0, 0.09, 'hp', 3800, 0.7, (t) => 0.7 * ex(t, 0.012)); for (let i = 0; i < 26; i++) { const t = r() ** 2 * 0.8; modal(o, t, [[r.range(2600, 7800), 0.4 * ex(t, 0.35) * r(), r.range(0.02, 0.12)], [r.range(4200, 11000), 0.3 * ex(t, 0.35) * r(), r.range(0.02, 0.07)]]); } return finish(o, 1, 0.0005, 0.2); } },
@@ -176,7 +171,7 @@ export class Bank {
   /** Bake everything ahead: in a module worker, or in small idle slices when workers are not available. */
   prebake() {
     if (this.started || typeof AudioBuffer === 'undefined') return; this.started = true;
-    const first = ['uiClick', 'mStrings', 'mCello', 'mPiano', 'mBell', 'mHeart', 'mStringsHi', 'mHorn', 'lPink', 'lWhite', 'lSea', 'lHum', 'lMotor', 'lDiesel', 'lWash', 'lClock', 'ping', 'tink', 'dcClick', 'dcNear', 'torpedoHit', 'tubeLaunch'], q = [];
+    const first = ['uiClick', 'mStrings', 'mCello', 'mPiano', 'mBell', 'mHeart', 'mStringsHi', 'mHorn', 'lPink', 'lWhite', 'lSea', 'lHum', 'lMotor', 'lDiesel', 'lWash', 'lClock', 'ping', 'tink', 'dcClick', 'dcHit', 'dcRoll', 'torpedoHit', 'tubeLaunch'], q = [];
     for (const n of [...first, ...Object.keys(RECIPES).filter((k) => !first.includes(k))]) for (let v = 0; v < this.variants(n); v++) q.push([n, v]);
     const go = () => { const t = performance.now(); while (q.length && performance.now() - t < 5) { const [n, v] = q.shift(); if (!this.cache.has(n + ':' + v)) this.get(n, v); } this.timer = q.length ? setTimeout(go, 40) : 0; };
     try {

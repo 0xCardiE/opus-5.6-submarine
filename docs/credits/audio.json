@@ -33,5 +33,12 @@
   "url": "https://huggingface.co/hexgrad/Kokoro-82M",
   "license": "Apache-2.0",
   "usedFor": "Computer-generated crew voices in assets/voice, taken from Eternal Patrol: Adriatic"
+ },
+ {
+  "name": "Underwater Explosions",
+  "author": "Robert H. Cole",
+  "url": "https://archive.org/details/underwaterexplos0000robe",
+  "license": "unknown",
+  "usedFor": "Order of the sounds of a depth charge: shock, then the second beat of the gas globe (own code in src/audio/attackbank.js)"
  }
 ]

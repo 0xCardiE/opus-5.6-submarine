@@ -5,7 +5,7 @@ const CUES = ['dive', 'rise', 'breach', 'launch'];
 /** crew message text -> spoken line. u = urgent: may interrupt another line. c = seconds before the same line can come again */
 const LINES = [
   [/have seen us|searchlight on us|enemy radar/i, 'we-have-been-spotted', 1, 40], [/depth charges/i, 'depth-charges', 1, 25], [/alarm!|^clear the bridge/i, 'diving', 1, 8], [/blow main ballast/i, 'coming-up', 0, 8], [/boat is on the surface/i, 'surfaced', 0, 20],
-  [/open fire on us|bombs|star shell|torpedo.*(water|bearing|combing)|aircraft/i, 'incoming', 1, 22], [/^collision/i, 'collision-warning', 1, 15], [/^hull at|^water in|^leak in|valve broken|jammed|damaged/i, 'damage-reported', 1, 25],
+  [/open fire on us|bombs|star shell|torpedo.*(water|bearing|combing)|aircraft/i, 'incoming', 1, 22], [/^collision/i, 'collision-warning', 1, 15], [/^hull at|^water in|^leak in|valve broken|jammed|damaged|^report: /i, 'damage-reported', 1, 25],
   [/^that is /i, 'ship-identified', 0, 40], [/^silent running\./i, 'standing-by', 0, 10], [/have lost us/i, 'back-under-cover', 0, 60], [/given up the search|skies clear/i, 'all-quiet-captain', 0, 60],
 ];
 export class Speech {

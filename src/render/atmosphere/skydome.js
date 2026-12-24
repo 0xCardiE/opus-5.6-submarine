@@ -94,6 +94,8 @@ void main(){
   vec3 lit=uCloudKey*c.r*c.r*side;
   float edge=(1.-c.a)*c.a*4.*smoothstep(.8,1.,cl);          // silver lining
   vec3 cc=amb*(.35+.9*c.g)+lit*(ph*.32+edge*uCloudGlow.y)+uFlash*vec3(.9,.95,1.1)*c.g*1.6;
+  if(uBoltCol.g>0.){ // the flash stands inside the cloud: the cloud near it glows from within, thin parts more than thick ones
+    vec2 bh=d.xz*dist-(uBoltPos.xz-cameraPosition.xz); float r2=dot(bh,bh); float pn=texture(uCloudNoise,vec3(bh/2300.,.31)).r*.6+texture(uCloudNoise,vec3(bh/620.,.7)).g*.4; cc+=uBoltCol*(1.7/(1.+r2/3.4e6)+3.4*exp(-r2/9.e5)+.12)*(.22+1.5*smoothstep(.34,.72,pn))*mix(1.2,.5,c.a*c.r)*(.45+.75*c.g); }
   if(uAurora>.01) cc+=vec3(.012,.05,.03)*uAurora*c.g*(.4+.6*smoothstep(.6,-.8,d.z));
   if(uFlareColor.r>0.){ float fm=max(dot(d,normalize(uFlarePos-cameraPosition)),0.), f2=fm*fm, f8=f2*f2*f2*f2; vec3 fc=min(uFlareColor,vec3(1.,.93,.8))*smoothstep(15.,120.,uFlarePos.y); col+=fc*(.035*f8+.12*pow(fm,90.)); cc+=fc*c.g*(.02+.16*f8); }
   vec3 cic=amb*.8+uCloudKey*side*(.10+.30*min(hg(cl,.7),6.)*.3);
@@ -102,7 +104,7 @@ void main(){
   // --- crepuscular rays: how much of the arc toward the light is clear
   if(uShafts>.01&&uEnvMap<.5&&cl>.55&&y>0.){ float o=0., jj=ign(gl_FragCoord.xy+17.); for(int i=0;i<8;i++){ vec3 q=normalize(mix(d,uCloudLight,(float(i)+jj)/8.)); if(q.y>.005) o+=1.-clouds(q,vec2(0.)).a; }
     o/=8.; col+=uCloudKey*uShafts*o*o*smoothstep(.55,1.,cl)*exp(-max(y,0.)*3.)*.06; }
-  col=mix(col,hz*.75,uRain*.8*(1.-smoothstep(.0,.9,y)*.3));
+  col=mix(col,hz*.85,uRain*.42*(1.-smoothstep(.0,.9,y)*.4));
   col+=(ign(gl_FragCoord.xy+fract(uTime)*61.)-.5)*.004*col;          // break gradient banding
   gl_FragColor=vec4(max(col,0.),1.);
 }`;

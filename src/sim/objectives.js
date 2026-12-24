@@ -37,7 +37,7 @@ export function updateObjectives(S, dt) {
         const reach = g.pool.filter((s) => !lost(S, s)), pot = d.kind === 'sinkTonnage' ? reach.reduce((q, s) => q + s.tons, 0) : reach.length;
         if (g.have + pot < g.need) { o.state = 'failed'; o.reason = 'The target has escaped'; }
         else {
-          const torp = p.torpedoes + p.tubes.filter((q) => q.state !== 'empty').length + w.torpedoes.length + S.wp.queue.length, gun = p.gun.ammo > 4 && reach.some((s) => s.type !== 'battleship' && s.type !== 'carrier');
+          const torp = p.torpedoes + p.tubes.filter((q) => q.state !== 'empty').length + w.torpedoes.length + S.wp.queue.length, gun = p.gun.ammo > 4 && S.hs <= 3 && reach.some((s) => s.type !== 'battleship' && s.type !== 'carrier');
           const bleeding = reach.some((s) => s.hp < s.maxHp * 0.5); if (!torp && !gun && !bleeding && !w.shells.length) { S.noAmmoT += 0.5; if (S.noAmmoT > 25) { o.state = 'failed'; o.reason = 'No torpedoes left for the mission'; } }
         }
       }

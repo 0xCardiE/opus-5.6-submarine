@@ -41,6 +41,9 @@ export const declare = (names) => names.map(([t, n]) => (new RegExp(`uniform[^;]
 export const STATIONS = 12;
 const HEAD = declare([['float', 'uTime'], ['float', 'uRain']]) + /* glsl */`
 varying vec3 vOP, vON, vBP, vTint; varying vec4 vM; varying vec2 vP;
+#ifdef SK_CREW
+varying vec3 vSN;
+#endif
 uniform sampler2D uNa, uNb; uniform highp sampler3D uAo; uniform vec3 uAoMin, uAoSize, uGlowPos, uGlowCol; uniform float uWetLine, uDrain, uWash[${STATIONS}]; uniform vec2 uHullZ; uniform vec4 uSlot, uSlot2; uniform vec3 uDeckP;
 vec3 kAlb, kEmit, kGrad; float kRough, kMetal, kWet, kH, kAo, kSky;
 ivec3 bA, bB; vec2 bW; vec3 bX, bY, bN;
@@ -60,6 +63,9 @@ float slotRow(vec2 p, vec4 s, float aa){ // s = pitch, half length, centre below
   float c=mod(p.x,s.x)-s.x*.5; vec2 q=abs(vec2(c,p.y+s.z))-vec2(s.y-s.w,0.); float d=length(max(q,0.))-s.w+min(max(q.x,q.y),0.); return smoothstep(aa,-aa,d); }
 void skSurface(float face){
   vec3 p=vOP, n=normalize(vON)*face; float kind=floor(vM.w+.5); biInit(p,n);
+#ifdef SK_CREW
+  n=normalize(vSN)*face;                                    // the cloth pattern stays on the man, light and water follow the pose
+#endif
   float dist=length(vSkW-cameraPosition), aa=max(fwidth(vP.x),fwidth(vP.y));
   vec4 lo=bi(uNa,p+3.1,.11), hi=bi(uNa,p,.9), md=bi(uNa,p+7.7,.37);
   vec3 col=vTint; float rough=vM.y, metal=vM.x, wear=vM.z, H=0., bumpN=.05; kEmit=vec3(0.); kGrad=vec3(0.);
@@ -120,7 +126,14 @@ void skSurface(float face){
     float r=length(vP), a=atan(vP.x,vP.y)*57.29578, e=fwidth(r)*1.2, dg=max(r,.01)*.01745; float t10=abs(mod(a+5.,10.)-5.)*dg, t30=abs(mod(a+15.,30.)-15.)*dg, ae=max(e,.0012);
     float ink=smoothstep(ae*1.6,ae*.4,t10)*step(.8,r/vM.z)*step(r/vM.z,.93)+smoothstep(ae*2.4,ae*.9,t30)*step(.68,r/vM.z)*step(r/vM.z,.93)+smoothstep(e*1.5,e*.4,abs(r-vM.z*.95)); ink=max(ink,smoothstep(.0042,.0028,abs(vP.x)-.004*(1.-max(vP.y,0.)/vM.z))*step(-vM.z*.3,vP.y)*step(vP.y,vM.z*.62)); ink=clamp(ink,0.,1.);
     col=mix(vec3(.012,.014,.016),vec3(.5,.5,.42),ink); rough=.08; kEmit=vec3(.25,.8,.45)*ink*uNight*.012; bumpN=0.; noWet=.7; }
-  else if(kind==10.){ col*=.8+.4*md.r; bumpN=.02; }
+  else if(kind==10.){ // skin; the front of a face carries its own coordinates: x, y in metres from the joint of the skull. vM.z = stubble
+    col*=.82+.36*md.r; bumpN=.02; por=.15; if(vP.y<10.){ vec2 f=vP, e=vec2(abs(f.x)-.0315,f.y-.0688); float a=max(fwidth(f.y),.0007), s=vM.z;
+      col*=mix(vec3(1.),vec3(1.12,.86,.82),smoothstep(.03,.0,length(vec2(abs(f.x)-.03,(f.y-.035)*1.2)))*.8+smoothstep(.02,.0,length(f-vec2(0.,.034)))); // wind on cheeks and nose
+      float jaw=smoothstep(.03,.006,f.y)+smoothstep(.052,.062,abs(f.x))*smoothstep(.07,.045,f.y); col=mix(col,vec3(.05,.037,.03),clamp(jaw,0.,1.)*s*(.45+.35*hi.g));
+      float lip=smoothstep(.0115,.0095,abs(f.y+.0025)*1.15+f.x*f.x*9.)*smoothstep(.024,.02,abs(f.x)); col=mix(col,vec3(.24,.085,.07)*(.7+.5*md.r),lip*.75*(1.-s*.5)); col*=1.-.7*smoothstep(.0012+a,.0004,abs(f.y+.0022))*smoothstep(.023,.018,abs(f.x));
+      vec2 b=vec2(abs(f.x)-.034,f.y-.0905+pow(abs(abs(f.x)-.03)*8.,2.)*.05); col=mix(col,vec3(.028,.018,.012),smoothstep(.0042+a*.5,.0018,abs(b.y))*smoothstep(.021,.014,abs(b.x))*.85); // brows
+      float h=.0058*(1.-e.x*e.x/(.0142*.0142)), op=smoothstep(a*.7,-a*.7,abs(e.y+.0006)-h); vec3 ey=mix(vec3(.3,.28,.25),vec3(.035,.045,.05),smoothstep(.0062+a*.5,.0052-a*.5,length(e*vec2(1.,.95)))); ey*=.55+.45*smoothstep(.006,-.002,e.y); col=mix(col,ey,op); rough=mix(rough,.18,op); // eyes
+      col*=1.-.6*smoothstep(.0016+a,.0,abs(e.y+.0006-max(h,0.)))*smoothstep(.0155,.013,abs(e.x)); col*=1.-.25*smoothstep(.011,.004,length(e*vec2(.6,1.)))*(1.-op); } }
   // --- water: below 1.5 m everything is wet, higher parts after a dive (uWetLine), decks under wash (uWash), rain
   float fz=clamp((vBP.z-uHullZ.x)/(uHullZ.y-uHullZ.x),0.,.999)*float(${STATIONS - 1}); int iw=int(fz); float wash=mix(uWash[iw],uWash[min(iw+1,${STATIONS - 1})],fract(fz))*smoothstep(3.4,1.9,hB);
   float line=smoothstep(uWetLine+.7,uWetLine-.5,hB+(lo.r-.5)*1.6+(st.a-.5)*.9);
@@ -145,20 +158,25 @@ void skSurface(float face){
 }
 vec3 skRefl(vec3 r, float rough){ vec3 up=skSky(normalize(vec3(r.x,abs(r.y)+.02+rough*.25,r.z))); vec3 dn=mix(uWaterDeep*1.5,up,.18); return mix(dn,up,smoothstep(-.12-rough*.5,.08+rough*.5,r.y)); }
 `;
-export function createHullMaterial(env, u) {
-  const m = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.6, metalness: 0 });
+/** crew: the variant for the skinned men on the bridge */
+export function createHullMaterial(env, u, crew = false) {
+  const m = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.6, metalness: 0 }); if (crew) m.defines.SK_CREW = '';
   m.shadowSide = THREE.DoubleSide;
   return applyEnv(m, env, {
     key: 'subhull', uniforms: u, fragmentHead: HEAD,
-    vertexHead: 'attribute vec3 color; attribute vec4 aM; attribute vec2 aP; varying vec3 vOP, vON, vBP, vTint; varying vec4 vM; varying vec2 vP; uniform mat4 uBoatInv;',
+    vertexHead: 'attribute vec3 color; attribute vec4 aM; attribute vec2 aP; varying vec3 vOP, vON, vBP, vTint; varying vec4 vM; varying vec2 vP; uniform mat4 uBoatInv;\n#ifdef SK_CREW\nvarying vec3 vSN;\n#endif\n',
     onShader(sh) {
-      sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vOP=position; vON=normal; vM=aM; vTint=color; vP=aP;').replace('#include <fog_vertex>', '#include <fog_vertex>\n vBP=(uBoatInv*vec4(vSkW,1.)).xyz;');
+      sh.vertexShader = sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n vOP=position; vON=normal; vM=aM; vTint=color; vP=aP;\n#ifdef SK_CREW\n vSN=objectNormal;\n#endif').replace('#include <fog_vertex>', '#include <fog_vertex>\n vBP=(uBoatInv*vec4(vSkW,1.)).xyz;');
       const R = (a, b) => { if (!sh.fragmentShader.includes(a)) console.warn('submarine shader: missing', a); sh.fragmentShader = sh.fragmentShader.replace(a, b); };
       R('#include <map_fragment>', 'skSurface(gl_FrontFacing?1.:-1.);');
       R('#include <color_fragment>', 'diffuseColor.rgb=kAlb;');
       R('#include <roughnessmap_fragment>', 'float roughnessFactor=kRough;');
       R('#include <metalnessmap_fragment>', 'float metalnessFactor=kMetal;');
-      R('#include <normal_fragment_maps>', `{ vec3 g=kGrad*faceDirection; g-=vON*dot(g,vON); normal=normalize(normal-normalMatrix2*g);
+      R('#include <normal_fragment_maps>', `{ vec3 g=kGrad*faceDirection; g-=vON*dot(g,vON);
+#ifdef SK_CREW
+        { vec3 ra=normalize(vON), rb=normalize(vSN), rc=cross(ra,rb); g+=cross(rc,g)+cross(rc,cross(rc,g))/(1.+max(dot(ra,rb),-.9)); }
+#endif
+        normal=normalize(normal-normalMatrix2*g);
         // screen-space height bump (Mikkelsen 2010, as in three.js bumpmap_pars_fragment)
         vec3 sx=dFdx(-vViewPosition), sy=dFdy(-vViewPosition); vec3 R1=cross(sy,normal), R2=cross(normal,sx); float det=dot(sx,R1); vec3 gr=sign(det)*(dFdx(kH)*R1+dFdy(kH)*R2); normal=normalize(max(abs(det),1e-9)*normal-gr); }`);
       sh.fragmentShader = sh.fragmentShader.replace(/normalMatrix2\*g/, '(viewMatrix*vec4(uBoatRot*g,0.)).xyz').replace('uniform sampler2D uNa', 'uniform mat3 uBoatRot; uniform sampler2D uNa');

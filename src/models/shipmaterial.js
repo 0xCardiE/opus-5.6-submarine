@@ -27,6 +27,7 @@ uniform vec3 uCamoA, uCamoB, uBoot;
 uniform vec4 uWear;      // rust, salt, lights, embers(fire)
 uniform vec4 uDmg[8];    // x, y, z, radius
 uniform vec4 uBurn[5];   // x, y, z of a seat of fire, soot 0..1
+uniform vec4 uSec[2];     // light in eight sections from bow to stern, 1 = on
 uniform float uNumDmg, uLens, uFlagN, uShipT;
 uniform vec4 uHawse;     // y, z, |x|, strength
 uniform vec3 uShipFlC, uShipFlP;
@@ -44,6 +45,7 @@ float disc(vec2 p,float r,float fw){ float a=min(1.,3.14*r*r/max(fw*fw,1e-6)); r
 float rectS(vec2 p,vec2 b,float fw){ vec2 e=clamp((b-abs(p))/max(fw,1e-4)+.5,0.,1.); vec2 cov=min(vec2(1.),2.*b/max(fw,1e-4)); return e.x*e.y*mix(cov.x*cov.y,1.,step(fw,min(b.x,b.y)*2.)); }
 // firelight on the inside of the hull, and embers on scorched plates
 vec3 glow(vec2 q,float k){ float n=fb(q*.28+vec2(uShipT*.11,-uShipT*.3)), m=fb(q*1.9+vec2(0.,-uShipT*.6)); float g=n*n*(.35+1.3*m*m); return uWear.w*k*(vec3(.55,.105,.012)*g+vec3(1.3,.42,.06)*smoothstep(.30,.60,g)); }
+float secLit(float z){ float s=clamp((z/uCamo.z+.5)*8.,0.,7.99); vec4 v=s<4.?uSec[0]:uSec[1]; int i=int(mod(s,4.)); return i==0?v.x:i==1?v.y:i==2?v.z:v.w; }
 vec3 embers(vec2 q,float near){ float n=fb(q*3.1), m=fb(q*.9+vec2(uShipT*.05,-uShipT*.12)); float g=smoothstep(.52,.80,n)*smoothstep(.35,.7,m)*near; return uWear.w*(vec3(.50,.07,.008)*g+vec3(1.6,.5,.07)*g*g*g)*(.75+.5*vn(vec2(uShipT*2.3,q.x*.4))); }
 struct Surf { vec3 col; float rough, metal, ao; vec3 emi, dn; };
 vec3 camo(vec3 base,vec3 o,float fw){
@@ -134,10 +136,10 @@ Surf shipSurf(vec3 o,vec3 n,bool front){
     else if(st==3.){ float vv=mod(v,2.7)-1.55; win=rectS(vec2((fract(al/2.9)-.5)*2.9,vv),vec2(1.22,.62),f2)*step(floor(v/2.7)*2.7+2.4,h); lit=step(.8,hs2(vec2(floor(al/2.9),floor(v/2.7)))); }
     else if(st==4.){ float k=hs1(floor(al/9.)); win=rectS(vec2((fract(al/9.)-.5)*9.,v-1.6),vec2(1.0+k*1.9,1.15),f2)*step(.42,k); frame=disc(vec2((fract(al/2.4)-.5)*2.4,v-h+1.3),.17,f2); s.col*=1.-.8*frame; frame=0.; s.col*=1.-.3*ln(al,3.,.18,fa); } }
     s.col=mix(s.col,s.col*1.25,frame); s.col=mix(s.col,vec3(.010,.012,.014),win); s.rough=mix(s.rough,st>=3.?.9:.1,win); rust*=1.-win; s.ao*=1.-.5*win*step(2.5,st);
-    s.emi+=win*lit*vec3(1.,.55,.2)*uWear.z*.16;
+    s.emi+=win*lit*vec3(1.,.55,.2)*uWear.z*secLit(o.z)*.16;
   }
   if(id<.5&&!horiz){ // hull portholes: st = number of rows below the deck edge
-    float f2=max(fo.z,fo.y); for(int i=0;i<3;i++){ if(float(i)>=st) break; float yy=v-1.9-float(i)*2.45; float ps=2.3; float k=hs2(vec2(floor(o.z/ps),float(i)+7.)); float on=step(.3,k)*step(1.6,o.y); vec2 c=vec2((fract(o.z/ps)-.5)*ps,yy); float w=disc(c,.17,f2)*on; s.col=mix(s.col,vec3(.012),w); s.rough=mix(s.rough,.12,w); s.col*=1.+.35*(disc(c,.26,f2)*on-w); s.emi+=w*step(.8,hs1(k*57.))*vec3(1.,.55,.2)*uWear.z*.16; }
+    float f2=max(fo.z,fo.y); for(int i=0;i<3;i++){ if(float(i)>=st) break; float yy=v-1.9-float(i)*2.45; float ps=2.3; float k=hs2(vec2(floor(o.z/ps),float(i)+7.)); float on=step(.3,k)*step(1.6,o.y); vec2 c=vec2((fract(o.z/ps)-.5)*ps,yy); float w=disc(c,.17,f2)*on; s.col=mix(s.col,vec3(.012),w); s.rough=mix(s.rough,.12,w); s.col*=1.+.35*(disc(c,.26,f2)*on-w); s.emi+=w*step(.8,hs1(k*57.))*vec3(1.,.55,.2)*uWear.z*secLit(o.z)*.16; }
     // antifouling, boot topping, slime and salt
     float wob=(mic-.5)*.10*smoothstep(.4,.1,fw); float af=edge(o.y+.45+wob,fo.y), bt=edge(o.y-.62+wob,fo.y);
     float slime=fbA(vec2(o.z*.7,o.y*2.),fw*2.);
@@ -170,7 +172,7 @@ const V4 = (n) => Array.from({ length: n }, () => new THREE.Vector4(0, 0, 0, 0))
 /** per-ship uniform block */
 export function shipUniforms() {
   return { uTur: { value: V4(9).map((v) => v.set(0, 0, 0, 1)) }, uCut: { value: new THREE.Vector3(0, 0, 1) }, uCamo: { value: new THREE.Vector4(0, 1, 100, 6) }, uCamoA: { value: new THREE.Vector3(0.3, 0.3, 0.3) }, uCamoB: { value: new THREE.Vector3(0.1, 0.1, 0.1) },
-    uBoot: { value: new THREE.Vector3(0.012, 0.012, 0.013) }, uWear: { value: new THREE.Vector4(0.4, 0.5, 0, 0) }, uDmg: { value: V4(8) }, uBurn: { value: V4(5) }, uPrtA: { value: V4(12) }, uPrtB: { value: V4(12).map((v) => v.set(0, 1, 1, 0)) }, uNumDmg: { value: 0 }, uLens: { value: 0 }, uFlagN: { value: 0 }, uHawse: { value: new THREE.Vector4(4, -40, 3, 0.6) } };
+    uBoot: { value: new THREE.Vector3(0.012, 0.012, 0.013) }, uWear: { value: new THREE.Vector4(0.4, 0.5, 0, 0) }, uSec: { value: V4(2).map((v) => v.set(1, 1, 1, 1)) }, uDmg: { value: V4(8) }, uBurn: { value: V4(5) }, uPrtA: { value: V4(12) }, uPrtB: { value: V4(12).map((v) => v.set(0, 1, 1, 0)) }, uNumDmg: { value: 0 }, uLens: { value: 0 }, uFlagN: { value: 0 }, uHawse: { value: new THREE.Vector4(4, -40, 3, 0.6) } };
 }
 const VERT_HEAD = SHARED_VERT + WAVES_GLSL + 'uniform vec4 uDmg[8]; uniform float uNumDmg; attribute vec4 aCol, aMat; varying vec3 vO, vON; varying vec4 vMat, vCol; varying float vSea;\n';
 /** half: 1 or -1 gives the material its own uCut so that both halves of a broken ship can be drawn */
@@ -194,7 +196,8 @@ export function makeShipMaterial(env, waves, U, over = {}) {
       .replace('#include <opaque_fragment>', /* glsl */`
         if(uCamUnder>.5&&vSkW.y<1.){ float dp=max(0.,-vSkW.y); vec2 cq=vSkW.xz*.33+vSkW.y*vec2(.16,.11); float ct=uShipT*.9; // light that reaches a hull under water: absorbed with depth, moving net of caustics on what faces up
           float c1=sin(cq.x*1.9+ct+sin(cq.y*1.3-ct*.7)*1.6)+sin(cq.y*2.3-ct*.8+sin(cq.x*1.7+ct*.5)*1.7); float ca=pow(max(0.,1.-abs(c1)*.62),3.)*smoothstep(26.,2.,dp)*smoothstep(-.35,.7,vON.y);
-          if(uUnderFog.w<=0.) outgoingLight*=exp(-dp*vec3(.05,.014,.012)); outgoingLight+=diffuseColor.rgb*uKeyColor*vec3(.55,.95,1.)*ca*.55; outgoingLight+=diffuseColor.rgb*(uWaterScatter*vec3(4.5,1.6,1.4)+uKeyColor*.015)*(.6-.4*vON.y)*smoothstep(90.,0.,dp); }
+          if(uUnderFog.w<=0.) outgoingLight*=exp(-dp*vec3(.05,.014,.012)); outgoingLight+=diffuseColor.rgb*uKeyColor*vec3(.55,.95,1.)*ca*.55; outgoingLight+=diffuseColor.rgb*(uWaterScatter*vec3(4.5,1.6,1.4)+uKeyColor*.015)*(.6-.4*vON.y)*smoothstep(90.,0.,dp);
+          { vec3 wn=inverseTransformDirection(normal,viewMatrix); float rim=pow(1.-abs(dot(normal,normalize(vViewPosition))),2.)*smoothstep(-.15,.7,wn.y)+.1*max(wn.y,0.); if(gl_FrontFacing) outgoingLight+=(diffuseColor.rgb*.9+.03)*uWaterScatter*vec3(9.,7.,6.4)*rim*SF.ao*smoothstep(2.,14.,dp); } } // light from above on the upper edges, so that a wreck in the dark still has a shape
         #include <opaque_fragment>`)
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n reflectedLight.indirectDiffuse*=SF.ao; reflectedLight.indirectSpecular*=SF.ao;');
   } });

@@ -3,11 +3,12 @@ import { clamp, damp, approach, wrapPi, wrap2pi, KN, TAU, headingVec, DEG } from
 import { SUB, TELEGRAPH } from '../core/constants.js';
 import { waterDepth } from './util.js';
 import { damageSystems, newSystems, power } from './repairs.js';
+import { stepNoise, addNoise } from './stealth.js';
 
 export const BOATS = {
-  type7:  { surf: 17,   sub: 7.6, torp: { speed: 40, range: 6200 }, dud: (y) => (y < 1941 ? 0.08 : 0.04) },
-  gato:   { surf: 20.5, sub: 8.7, torp: { speed: 44, range: 5600 }, dud: (y) => (y < 1944 ? 0.18 : 0.04) },
-  uclass: { surf: 12,   sub: 8.5, torp: { speed: 40.5, range: 5200 }, dud: () => 0.04 },
+  type7:  { surf: 17,   sub: 7.6 },   // torpedoes: see torpedoes.js
+  gato:   { surf: 20.5, sub: 8.7 },
+  uclass: { surf: 12,   sub: 8.5 },
 };
 const KEEL = 4.8;                 // keel below the waterline when surfaced
 const AIR_TIME = 65 * 60, BATT_FLANK = 16 * 60;
@@ -47,7 +48,7 @@ export function orderDepth(S, m, crash = false) {
   if (p.surfaced && m >= 1.2 && was < 1.2) {
     S.pl.ballast = 0; if (p.gun.manned) p.gun.manned = false;
     S.bus.emit('dive', {}); S.say('dive', crash ? 'ALARM! Crash dive!' : 'Clear the bridge. Dive', crash ? 'warn' : 'info', 'Officer', 4);
-  } else if (!p.surfaced && m < 0.5 && was >= 0.5) { S.bus.emit('blowBallast', {}); S.say('blow', 'Blow main ballast. Surface', 'info', 'Chief engineer', 4); }
+  } else if (!p.surfaced && m < 0.5 && was >= 0.5) { S.bus.emit('blowBallast', {}); addNoise(S, 0.6, 'tanks'); S.say('blow', 'Blow main ballast. Surface', 'info', 'Chief engineer', 4); }
   if (m > SUB.periscopeMaxDepth && p.scopeWanted) p.scopeWanted = false;
 }
 
@@ -105,7 +106,7 @@ export function stepPlayer(S, dt) {
   const spd = clamp(Math.abs(p.speed) / 3.2), e = want - p.depth;
   L.ballast = p.surfaced && want >= 1.2 ? Math.min(1, L.ballast + dt / (p.crash ? 9 : 13)) : p.surfaced ? 0 : 1;
   const down = (p.crash ? 0.45 : 0.32) + (p.depth > 12 ? 0.35 + spd * 0.2 : 0) + spd * 0.27, up = (want < 0.5 ? 0.85 : 0.3) + spd * 0.5;
-  let rate = clamp(e * 0.12, -up * (1 - 0.4 * p.flooding), down) + p.flooding * 0.35 * (p.depth > 2 ? 1 : 0);
+  let rate = clamp(e * 0.12, -up * (1 - 0.4 * p.flooding), down) + p.flooding * 0.35 * (p.depth > 2 ? 1 : 0) + (S.hide?.trim || 0); // trim: the push of a cold water layer
   if (p.surfaced && want >= 1.2 && L.ballast < 1) rate = Math.min(rate, 0.05 + 0.3 * L.ballast * L.ballast); // the tanks fill: slow at first, then faster and faster
   if (p.destroyed) rate = 1.6;
   L.sink = damp(L.sink || 0, rate, 0.24, dt);
@@ -161,7 +162,8 @@ export function stepPlayer(S, dt) {
   // ---- signature: noise
   const vn = Math.min(1.2, Math.abs(p.speed) / (boat.sub * KN));
   let n = p.diesel ? 0.45 + 0.5 * Math.min(1, Math.abs(p.speed) / (boat.surf * KN)) : 0.045 + 0.8 * Math.pow(vn, 1.5) * (p.depth < 25 ? 1.1 : 1);
-  if (pumps) n += 0.12; if (S.wp.loading) n += 0.04; if (!p.diesel && Math.abs(L.sink) > 0.8) n += 0.06;
+  if (pumps) n += 0.12; if (S.wp.loading) n += 0.07; if (!p.diesel && Math.abs(L.sink) > 0.8) n += 0.06;
   if (p.silent && !p.diesel) n *= 0.45;
+  n += stepNoise(S, dt);
   p.noise = damp(p.noise, clamp(n), 1.2, dt);
 }

@@ -37,11 +37,20 @@ function competent(sim, sc, terrain) {
     while (st.wi < st.way.length - 1 && dist2d(p, st.way[Math.min(st.way.length - 1, st.wi)]) < 110) st.wi++;
     cmd.steerTo(bearingTo(p, st.way[Math.min(st.way.length - 1, st.wi + 1)])); cmd.setTelegraph(tele);
   }
+  /** decoy when attacked, then turn away slow and silent; near silence while an escort listens. true = this decides the course and speed */
+  function hide(near) {
+    const t = w.t, hot = w.alert === 3 && w.detection > 0.7, ear = w.contacts.some((c) => c.stopped && c.range < 2200);
+    if (near && hot && near.range < 800 && near.range > 180 && p.depth > 8 && p.decoys && t > (st.decoyT || 0) && cmd.releaseDecoy()) { st.decoyT = t + 100; st.slip = t + 62; const off = wrapPi(near.bearing + Math.PI - p.heading); st.slipH = p.heading + (Math.abs(off) < 0.8 ? 1.2 * (Math.sign(off) || 1) : off); }
+    if (t < (st.slip || 0)) { if (!p.silent) cmd.toggleSilent(); cmd.setTelegraph(4); cmd.steerTo(st.slipH); return true; }
+    if (ear && !(hot && near && near.range < 420)) { if (!p.silent) cmd.toggleSilent(); cmd.setTelegraph(3); return true; }
+    return false;
+  }
   function evade() {
     const near = esc().sort((a, b) => a.range - b.range)[0], floor = p.seaFloor; cmd.setScope(false);
-    cmd.setDepth(port ? Math.max(0, floor - 9) : (st.depth ||= 115 + (w.t % 40)));
+    const L = w.layer; if (port) cmd.setDepth(Math.max(0, floor - 9)); else { if (L?.known && !st.cold) { st.cold = true; st.depth = L.depth + 14 + (w.t % 10); } cmd.setDepth(st.depth ||= 125); } // look for the cold layer, then stay under it
+    if (hide(near)) return;
     if (near && near.range < 420 && w.alert === 3 && w.detection > 0.8) { // break: speed and hard turn at the last moment
-      if (p.silent) cmd.toggleSilent(); cmd.setTelegraph(7); if (w.t > st.zigT) { st.zigT = w.t + 25; cmd.steerTo(near.bearing + (Math.sin(w.t) > 0 ? 1.7 : -1.7)); st.depth = clamp((st.depth || 120) + (w.t % 2 > 1 ? 25 : -25), 95, 165); }
+      if (p.silent) cmd.toggleSilent(); cmd.setTelegraph(7); if (w.t > st.zigT) { st.zigT = w.t + 25; cmd.steerTo(near.bearing + (Math.sin(w.t) > 0 ? 1.7 : -1.7)); st.depth = clamp((st.depth || 120) + (w.t % 2 > 1 ? 25 : -25), st.cold ? L.depth + 12 : 95, 165); }
     } else { if (!p.silent && (p.flooding < 0.25)) cmd.toggleSilent(); if (p.silent && p.flooding > 0.45) cmd.toggleSilent(); cmd.setTelegraph(4); if (near && w.t > st.zigT) { st.zigT = w.t + 60; cmd.steerTo(near.bearing + Math.PI + 0.4 * Math.sin(w.t)); } }
   }
   /** harbour: move to a place on the surface if nobody is near, else submerged and slow */
@@ -51,6 +60,7 @@ function competent(sim, sc, terrain) {
     cmd.setDepth(under ? Math.max(13, w.alert >= 2 ? p.seaFloor - 8 : 13) : 0);
     if (hunted && under) st.quiet = t + 50; const quiet = under && t < (st.quiet || 0) && t >= (st.burst || 0); if (p.silent !== quiet) cmd.toggleSilent();
     if (hunted && r < 330 && under && w.detection > 0.8 && t > (st.burst || 0) + 40) st.burst = t + 14;
+    if (under && hunted && hide(E)) return under;
     if (t < (st.burst || 0)) { cmd.steerTo(E ? E.heading + Math.PI / 2 : p.heading); cmd.setTelegraph(7); return under; }
     follow(goal, under ? (r < 750 ? 3 : r < 1300 ? 4 : 6) : fast); return under;
   }
@@ -87,7 +97,8 @@ function competent(sim, sc, terrain) {
   
   function shoot(s, d, q, n) {
     if (p.tdc.targetId !== s.id) cmd.lock(s.id); while (p.salvo !== n) cmd.cycleSalvo();
-    const sol = p.tdc.solution; if (!sol) return false;
+    { const full = (k) => p.tubes.filter((x) => x.kind === k && x.state === 'ready').length, k = p.torpKind, o = k === 'steam' ? 'electric' : 'steam'; if (full(k) < Math.min(n, 2) && full(o) > full(k)) cmd.setTorpedoKind(o); } // use the type that is in the tubes
+    const sol = p.tdc.solution, press = sol && !sol.ok && /Press ([12])/.exec(sol.reason); if (press) cmd.setTorpedoKind(press[1] === '1' ? 'steam' : 'electric'); if (!sol) return false;
     if (!sol.ok) { if (sol.reason.startsWith('Turn')) cmd.steerTo(sol.bearing + (sol.where === 'stern' ? Math.PI : 0)); return false; }
     cmd.steerTo(sol.bearing + (sol.where === 'stern' ? Math.PI : 0));
     const ready = p.tubes.filter((x) => x.where === sol.where && x.state === 'ready').length; if (ready < Math.min(n, 2) || sol.run > 3200 || w.t < st.fireT + (port ? 4 : 8)) return false;

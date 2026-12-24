@@ -1,6 +1,7 @@
 // Damage control: six systems, one repair crew. Idea from the owner's other game (0xCardiE/submarine, repairs.ts and plant.ts).
 // The crew does one job at a time, the most urgent first; the captain can put one system first. Pure JS.
 import { clamp, makeRng } from '../core/math.js';
+import { addNoise } from './stealth.js';
 
 export const SYSTEMS = ['engines', 'batteries', 'periscope', 'tubes', 'pumps', 'flak'];
 const RATE = 0.02;          // health per second with a free crew: half a system takes 25 s
@@ -70,7 +71,9 @@ export function stepRepairs(S, dt) {
   if (h.periscope < JAMMED && p.scopeWanted && !p.destroyed) { p.scopeWanted = false; S.bus.emit('scope', { up: false }); S.say('stuck', 'The periscope is stuck. The crew must repair it', 'warn', 'Officer', 5); }
   if (p.destroyed) { R.job = null; R.progress = 0; return; }
   if (R.priority && h[R.priority] >= WHOLE) R.priority = null;
+  if (S.lk?.busy) { R.job = null; R.progress = 0; return; } // all hands at a burst pipe
   const job = choose(p); if (job !== R.job) { R.job = job; R.progress = 0; F.from = job ? h[job] : 0; } if (!job) return;
-  h[job] = Math.min(1, h[job] + dt * RATE * (p.silent ? 0.5 : 1) * (p.flooding > 0.4 ? 0.5 : 1)); R.progress = clamp((h[job] - F.from) / Math.max(0.01, 1 - F.from));
+  h[job] = Math.min(1, h[job] + dt * RATE * (p.silent ? 0.5 : 1) * (p.flooding > 0.4 ? 0.5 : 1)); if (!p.silent && !p.surfaced && (F.hit = (F.hit || 0) - dt) <= 0) { F.hit = 2.6; addNoise(S, 0.05, 'hammer'); }
+  R.progress = clamp((h[job] - F.from) / Math.max(0.01, 1 - F.from));
   if (h[job] >= WHOLE) { h[job] = 1; R.job = null; R.progress = 0; if (R.priority === job) R.priority = null; S.bus.emit('systemRepaired', { key: job }); S.say('ok' + job, DONE[job], 'good', 'Chief engineer', 3); }
 }

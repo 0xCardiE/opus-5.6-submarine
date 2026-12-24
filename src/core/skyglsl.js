@@ -5,7 +5,9 @@ export const SKY_GLSL = /* glsl */`
 #ifndef SK_SKY
 #define SK_SKY
 uniform vec3 uZenith, uHorizon, uGlow, uSunDir, uMoonDir, uKeyDir, uKeyColor;
-uniform float uNight, uAurora, uFlash;
+uniform float uNight, uAurora, uFlash; uniform vec3 uBoltDir, uBoltPos, uBoltCol;
+// lightning: the rain and the haze in its direction light up, strongest low over the sea
+vec3 skBolt(vec3 d){ float h=max(d.y,0.), q=dot(d.xz,uBoltDir.xz)/(length(d.xz)*length(uBoltDir.xz)+1e-3)*.5+.5, q4=q*q*q*q; return uBoltCol*(.05+.12*q4+(.20*q4*q4+.55*pow(q,60.))*exp(-h*4.5)); }
 vec3 skSky(vec3 d){
   float h=max(d.y,0.), haze=exp(-h*3.);
   vec3 c=mix(uZenith,uHorizon,.6*haze+.4*exp(-h*12.));
@@ -16,6 +18,7 @@ vec3 skSky(vec3 d){
   c+=uGlow*(.3*m4*haze+.28*m32+low*.45*az*az*az*az*exp(-h*8.));
   float tw=low*clamp(1.-uNight*1.2,0.,1.), b=h-.13;
   c+=uHorizon*vec3(.34,.1,.2)*tw*(1.-az)*exp(-b*b*70.);
+  if(uBoltCol.g>0.) c+=skBolt(d);
   return c+uFlash*vec3(.5,.55,.7);
 }
 #endif

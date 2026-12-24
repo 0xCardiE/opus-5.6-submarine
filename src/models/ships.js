@@ -35,7 +35,9 @@ function camouflage(type, nation, seed) {
 const cache = new Map();
 function model(type, nation, q) {
   const key = type + '|' + nation + '|' + q; let g = cache.get(key); if (g) return g;
-  const k = new Kit(q), P = palette(type, nation), d = SHIP_TYPES[type]; const info = BUILD[type](k, P, d, nation); g = k.build(); g.hawse = info.hawse; g.deckH = info.deckH; g.hb = info.H.hb(info.hawse[1], info.hawse[0]); g.hull = info.H; cache.set(key, g); return g;
+  const k = new Kit(q), P = palette(type, nation), d = SHIP_TYPES[type]; const info = BUILD[type](k, P, d, nation); g = k.build(); g.hawse = info.hawse; g.deckH = info.deckH; g.hb = info.H.hb(info.hawse[1], info.hawse[0]); g.hull = info.H;
+  if (k.bare) { const cut = (a, n) => { const b = new THREE.BufferGeometry(); for (const q in a.attributes) b.setAttribute(q, a.attributes[q]); b.setIndex(a.index); b.boundingSphere = a.boundingSphere; b.boundingBox = a.boundingBox; b.setDrawRange(0, n); return b; }; g.bare = { geo: cut(g.geo, k.bare.tri), lines: cut(g.lines, k.bare.line) }; } // the same hull without the aircraft on deck
+  cache.set(key, g); return g;
 }
 /** build geometry ahead of time (both levels of detail) */
 export function preloadShips(list) { for (const [t, n] of list) { model(t, n, 1); model(t, n, 0); } }
@@ -51,10 +53,12 @@ export function createShip(type, nation = 'uk', ctx, opts = {}) {
   const half = (m, ml, dm = depth) => { const h = new THREE.Group(), a = new THREE.Mesh(hi.geo, m), l = new THREE.Mesh(hi.lines, ml); a.customDepthMaterial = dm; a.receiveShadow = true; l.renderOrder = 2; h.add(a, l); h.userData = { a, l }; return h; };
   const A = half(mats[0], mats[1]); group.add(A); let B = null; // B = stern half, created when the hull breaks
   group.userData.anchors = hi.anchors; group.userData.type = type; group.userData.length = D.length;
-  const st = { y: 0, pitch: 0, roll: 0, heel: 0, h: null, init: false, trav: hi.pivots.map(() => 0), dmgN: -1, lod: 1, shadow: null, list: 0, trim: 0 };
+  const st = { y: 0, pitch: 0, roll: 0, heel: 0, h: null, init: false, trav: hi.pivots.map(() => 0), dmgN: -1, lod: 1, shadow: null, list: 0, trim: 0, rails: [], bare: false, sec: new Float32Array(8).fill(1), secT: 0 };
   const pose = {}, sim = partsOf({ type, nation }), key = (p) => { let b = null; for (const q of sim) if (q.key.replace(/\d+$/, '') === p.base && (!b || Math.abs(q.f + p.z) < Math.abs(b.f + p.z))) b = q; return b?.key; };
   const parts = hi.parts.map((p, i) => ({ p, i: i + 1, key: p.links ? null : key(p), down: false, a: 0, v: 0, q: 1, vq: 0, t: 0, side: 1, skew: (hash(p.base + i + seed) - 0.5) * 0.7 }));
   group.userData.frame = (fwd, out) => { const h = B && fwd < U.uCut.value.y * -1 ? B : A; h.updateWorldMatrix(true, false); return out.copy(h.matrixWorld); }; // where a point of the hull is, also when she has broken in two
+  /** what lies on deck needs the shape of the deck; cargo that goes over the side takes a piece of the bulwark with it; loose aircraft are drawn by fx/cargo.js */
+  Object.assign(group.userData, { deck: (f) => hi.hull.dy(f), half: (f, y) => hi.hull.hb(f, y), tearRail(f, side, r = 2) { if (st.rails.length < 3) { st.rails.push({ fwd: f, right: side, r }); st.dmgN = -1; } }, clearDeck() { st.bare = true; st.lod = -1; } });
   group.userData.funnelKeys = parts.filter((e) => e.p.base === 'funnel').map((e) => e.key); group.userData.funnelFoot = parts.filter((e) => e.p.base === 'funnel').map((e) => new THREE.Vector3(e.p.x, e.p.y, e.p.z));
   /** masts and funnels topple about their feet like a falling pole, bridges fold down on themselves, wires follow their mast. The list of the ship helps or slows the fall */
   function collapse(dt, s) {
@@ -78,7 +82,7 @@ export function createShip(type, nation = 'uk', ctx, opts = {}) {
   }
   function lod(state) {
     ctx.renderer.getDrawingBufferSize(res.value); const cam = ctx.camera, e = cam.matrixWorld.elements; _c.set(e[12], e[13], e[14]); const dist = Math.max(5, _c.distanceTo(group.position) - D.length * 0.4), ppm = res.value.y * cam.projectionMatrix.elements[5] * 0.5 / dist; // pixels per metre at the ship
-    const k = ctx.quality === 'low' ? 2 : 1, want = st.lod ? (ppm > 1.5 * k ? 1 : 0) : (ppm > 1.9 * k ? 1 : 0); if (want !== st.lod || !st.init) { st.lod = want; const g = want ? hi : lo; for (const h of [A, B]) if (h) { h.userData.a.geometry = g.geo; h.userData.l.geometry = g.lines; } }
+    const k = ctx.quality === 'low' ? 2 : 1, want = st.lod ? (ppm > 1.5 * k ? 1 : 0) : (ppm > 1.9 * k ? 1 : 0); if (want !== st.lod || !st.init) { st.lod = want; const q = want ? hi : lo, g = st.bare && q.bare || q; for (const h of [A, B]) if (h) { h.userData.a.geometry = g.geo; h.userData.l.geometry = g.lines; } }
     const near = dist < (ctx.quality === 'high' ? 700 : 350); if (near !== st.shadow) { st.shadow = near; for (const h of [A, B]) if (h) h.userData.a.castShadow = near; } const lv = ppm > 0.35; A.userData.l.visible = lv; if (B) B.userData.l.visible = lv;
   }
   function split(state) {
@@ -89,8 +93,16 @@ export function createShip(type, nation = 'uk', ctx, opts = {}) {
     const put = (h, ang, dz, roll) => { h.rotation.set(ang, 0, roll); _q.setFromEuler(h.rotation); _c.set(0, py, z).applyQuaternion(_q); h.position.set(-_c.x, py - _c.y - a * D.length * 0.13, z - _c.z + dz); }; put(A, a, -gap, 0.12 * a); put(B, -a * 0.86, gap, -0.3 * a);
   }
   function damageUniforms(s) {
-    const L = s.damage || []; if (L.length === st.dmgN) return; st.dmgN = L.length; const list = L.length > 8 ? [...L].sort((a, b) => b.size - a.size).slice(0, 8) : L; const hull = hi.hull;
-    list.forEach((e, i) => { const torp = e.size > 0.45, r = torp ? 2.2 + 3.6 * e.size : 0.55 + 1.6 * e.size, f = clamp(e.fwd, -D.length * 0.49, D.length * 0.49), h = hash(f.toFixed(2) + i), y = torp ? -0.6 - h * 1.1 : e.up !== undefined ? Math.max(0.8, e.up) : 1.5 + h * (D.freeboard + (h > 0.5 ? 5 : 0)); let b = 0; try { b = hull.hb(f, Math.min(y, D.freeboard)); } catch { b = D.beam / 2; } U.uDmg.value[i].set((e.right >= 0 ? 1 : -1) * Math.min(b, D.beam / 2) * (y > D.freeboard ? 0.6 : 1), y, -f, r); }); U.uNumDmg.value = list.length;
+    const L = s.damage || []; if (L.length === st.dmgN) return; st.dmgN = L.length; const max = 8 - st.rails.length, list = L.length > max ? [...L].sort((a, b) => b.size - a.size).slice(0, max) : L; const hull = hi.hull;
+    list.forEach((e, i) => { const torp = e.size > 0.45, r = torp ? 2.2 + 3.6 * e.size : 0.55 + 1.6 * e.size, f = clamp(e.fwd, -D.length * 0.49, D.length * 0.49), h = hash(f.toFixed(2) + i), y = torp ? -0.6 - h * 1.1 : e.up !== undefined ? Math.max(0.8, e.up) : 1.5 + h * (D.freeboard + (h > 0.5 ? 5 : 0)); let b = 0; try { b = hull.hb(f, Math.min(y, D.freeboard)); } catch { b = D.beam / 2; } U.uDmg.value[i].set((e.right >= 0 ? 1 : -1) * Math.min(b, D.beam / 2) * (y > D.freeboard ? 0.6 : 1), y, -f, r); });
+    st.rails.forEach((e, i) => U.uDmg.value[list.length + i].set(e.right * hull.hb(e.fwd, hull.dy(e.fwd)), hull.dy(e.fwd) + e.r * 0.55, -e.fwd, e.r)); U.uNumDmg.value = list.length + st.rails.length;
+  }
+  /** the blackout is gone when she is hit: light in the ports, and then it dies section by section as the sea comes in */
+  function lightsOut(dt, s) {
+    if (type === 'patrol' || env.uniforms.uNight.value < 0.3) return; const k = s.sink, T = (st.secT += dt); let any = 0;
+    for (let i = 0; i < 8; i++) { const f = (0.4375 - i / 8) * D.length, e = group.matrixWorld.elements, wy = e[13] + e[5] * 1.5 - e[9] * f, h = hash(i * 3.7 + seed), out = wy < -0.5 || k.progress > 0.24 + 0.5 * h, near = !out && k.progress > 0.14 + 0.5 * h; let v = out ? 0 : 0.9; if (near && Math.sin(T * (7 + 9 * h)) + Math.sin(T * 23.7 + i) > 0.5) v *= 0.12; // the last seconds: it flickers
+      st.sec[i] = damp(st.sec[i], v, out ? 5 : 22, dt); any = Math.max(any, st.sec[i]); }
+    U.uSec.value[0].fromArray(st.sec, 0); U.uSec.value[1].fromArray(st.sec, 4); st.glow = damp(st.glow || 0, 1, 0.8, dt); U.uWear.value.z = any > 0.01 ? (s.anchored ? 0.8 : 0.45) * st.glow : 0;
   }
   function turrets(dt, s) {
     const T = U.uTur.value, h = s?.heading || 0; hi.pivots.forEach((p, i) => { let want = 0; if (s && s.gunBearing !== undefined && s.gunBearing !== null && !s.sink) { const lim = p.kind === 'tube' ? 0 : Math.abs(Math.abs(p.rest) - Math.PI / 2) < 0.1 ? 1.35 : 2.45; want = clamp(wrapPi(s.gunBearing - h - p.rest), -lim, lim); }
@@ -103,11 +115,12 @@ export function createShip(type, nation = 'uk', ctx, opts = {}) {
     st.heel = damp(st.heel, clamp(-dh * spd * (s.type === 'destroyer' ? 0.35 : 0.2), -0.16, 0.16), 0.6, dt); // heels outward in a turn
     st.y = damp(st.y, pose.y, 2.2 * t60 * lam, Math.max(dt, 1e-3)); st.pitch = damp(st.pitch, pose.pitch, 1.6 * t60 * lam, Math.max(dt, 1e-3)); st.roll = damp(st.roll, pose.roll, 1.3 * t60 * lam, Math.max(dt, 1e-3));
     const k = s.sink; let y = st.y, list = 0, trim = 0; if (k) { const calm = 1 - 0.8 * clamp(k.progress || 0); y = st.y * calm + (k.y || 0); list = k.list || 0; trim = k.trim || 0; } 
-    if (k && s.state === 'sunk' && !k.resting) { st.fv = Math.min(5.5, (st.fv || 1.5) + dt * 0.5); st.fall = (st.fall || 0) + st.fv * dt; y -= st.fall; trim *= 1 + Math.min(0.25, st.fall * 0.004); } // the wreck goes on down for a camera that follows it
+    if (k && s.state === 'sunk' && !k.resting) { st.fv = Math.min(5.5, (st.fv || 1.5) + dt * 0.5); st.fall = (st.fall || 0) + st.fv * dt; y -= st.fall; const u = 1 - Math.exp(-st.fall / 45), z = 1 - 2 * (k.ph ?? 0.5); trim *= 1 - 0.45 * u; list += z * 0.5 * u; st.turn = z * st.fall * 0.006; } // she turns slowly and comes back towards an even keel // the wreck goes on down for a camera that follows it
     else if (!k && s.ai) { list = s.ai.list || 0; trim = s.ai.trim || 0; }
-    group.position.set(s.x, y, s.z); group.rotation.set(st.pitch + trim, -s.heading, -(st.roll + st.heel + list));
+    group.position.set(s.x, y, s.z); group.rotation.set(st.pitch + trim, -s.heading - (st.turn || 0), -(st.roll + st.heel + list));
     if (k?.broken) split(s); damageUniforms(s); turrets(dt, s); collapse(dt, s); soot(dt, s);
     const w = U.uWear.value; w.w = damp(w.w, s.fire || 0, 1.5, dt); w.z = (s.anchored && !k && env.uniforms.uNight.value > 0.3 ? (opts.lights ?? 0.8) : (opts.lights ?? 0)) * (k ? 0 : 1); U.uLens.value = s.light?.on ? 14 : 0;
+    if (k) lightsOut(dt, s);
     lod(s); st.init = true;
   }
   update(0, null); st.init = false;

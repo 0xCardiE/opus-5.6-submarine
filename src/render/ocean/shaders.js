@@ -35,7 +35,7 @@ uniform vec3 uMss; uniform vec4 uLag[${NUM_WAVES}]; uniform vec4 uCap; // thresh
 uniform vec2 uNearC, uWind; uniform vec4 uFarO;
 uniform vec4 uFireP[MAXF]; uniform float uFireN;                       // xyz, intensity
 uniform vec4 uSpotP[MAXS]; uniform vec3 uSpotD[MAXS]; uniform float uSpotN;
-uniform vec2 uMove; uniform sampler2D tRefl; uniform mat4 uReflM; uniform float uReflOn;
+uniform float uGale; /* 0..1: storm sea */ uniform vec2 uMove; uniform sampler2D tRefl; uniform mat4 uReflM; uniform float uReflOn;
 varying vec2 vP; varying vec3 vW; varying float vH;
 float sq(float x){ return x*x; }
 // Shutter blur: widen the pixel footprint (gx, gy) by the camera travel m of one frame. The result is the pair of axes of the combined ellipse.
@@ -73,7 +73,7 @@ void main(){
   if(wn>0.) fm=texture2D(tNear,nq+.5)*wn;
   if(wn<1.){ vec2 d=vW.xz-uFarO.xy; float a=atan(d.x,-d.y)-uFarO.z; a-=6.2831853*floor(a/6.2831853+.5); vec2 q=vec2(a/uFarO.w,log(max(length(d),1.)/${F(FAR_R0)})/${F(Math.log(FAR_R1 / FAR_R0))});
     if(abs(q.x)<1.&&q.y<1.&&q.y>0.) fm+=textureLod(tFar,vec2(q.x*.5+.5,q.y),0.)*(1.-wn); }
-  float slick=clamp(fm.g,0.,1.), wake=1.-exp(-max(fm.r,0.)*1.2);   // never a solid sheet: even thick foam keeps its holes
+  vec3 col0=vec3(0.); float slick=clamp(fm.g,0.,1.), wake=1.-exp(-max(fm.r,0.)*1.2);   // never a solid sheet: even thick foam keeps its holes
   // ---- small waves, modulated by drifting gusts
   vec2 wp=vP-uWind*uTime*2.; float gust=texture2D(tFoam,wp*.0011).b*.65+texture2D(tFoam,wp*.0043+.4).a*.35; gust=clamp((gust-.5)*3.2,-1.,1.);
   vec3 am=sqrt(uMss)*(1.+gust*vec3(.15,.35,.55))*(1.-slick*vec3(.35,.55,.6));
@@ -82,7 +82,7 @@ void main(){
   c0b.xy=vec2(-c0b.y,c0b.x);
   sl+=c0.xy*am.x*.85+c0b.xy*am.x*.52+c1.xy*am.y+fm.ba; vec2 slm=sl+c2.xy*am.z*.25; sl+=c2.xy*am.z*.5; v2+=sq(am.z)*.6;   // half of the finest ripples counts as roughness: resolved one by one they sparkle. slm: calmer slope for glints and mirror images
   v2+=max(c0.z-dot(c0.xy,c0.xy),0.)*sq(am.x*.85)+max(c0b.z-dot(c0b.xy,c0b.xy),0.)*sq(am.x*.52)+max(c1.z-dot(c1.xy,c1.xy),0.)*sq(am.y)+max(c2.z-dot(c2.xy,c2.xy),0.)*sq(am.z);
-  if(uRain>0.){ sl+=rain(vP,px)*uRain; v2+=.01*uRain; }
+  if(uRain>0.){ sl+=rain(vP,px)*uRain*(1.-.5*uGale); v2+=.01*uRain; }
   vec3 N=normalize(vec3(-sl.x,1.,-sl.y)); vec3 kc=uKeyColor*smoothstep(-.02,.06,uKeyDir.y); vec3 col;
 
   if(!gl_FrontFacing){ // ---------------- the surface seen from below: Snell window and total internal reflection
@@ -120,18 +120,21 @@ void main(){
   float cap=0.; if(uCap.z>0.){ float zs=uCap.x-(gust*.45+(texture2D(tFoam,vP*.013+uTime*.0012).b-.5)*2.6)*uCap.y; vec3 xj=(zs-vec3(0.,.12,.34)*uCap.y-J)/uCap.y; float un=clamp(v2/(uCap.y*uCap.y*.5+.001),0.,1.);
   vec3 cj=smoothstep(vec3(-.35-un),vec3(.75+un*1.5),xj); cap=max(cj.x,max(cj.y*.62,cj.z*.36))*uCap.z; }
   float fS=0.; if(uCap.w>0.){ vec2 wl=vec2(dot(vP,uWind),dot(vP,vec2(-uWind.y,uWind.x)))/max(length(uWind),.01); // wind streaks
-    fS=foamPat(vP*.7,dx*.7,dy*.7,smoothstep(.60,.85,textureLod(tFoam,wl*vec2(.0035,.028),1.).b*.6+textureLod(tFoam,wl*vec2(.011,.07),1.).a*.4)*uCap.w*.35,px,0.)*.5; }
+    fS=foamPat(vP*.7,dx*.7,dy*.7,smoothstep(.60-.13*uGale,.85-.13*uGale,textureLod(tFoam,wl*vec2(.0035,.028),1.).b*.6+textureLod(tFoam,wl*vec2(.011,.07),1.).a*.4)*uCap.w*(.35+.30*uGale),px,0.)*(.5+.3*uGale); }
   float fA=foamPat(vP,ox,oy,cap,px,smoothstep(.3,.9,cap)), fB=foamPat(vW.xz-vec2(vW.x-vP.x,vW.z-vP.y)*.7,ox,oy,wake,px,smoothstep(.35,1.1,wake)); float foam=clamp(max(max(fA,fB),fS),0.,1.);
   vec3 Nf=normalize(vec3(-sl.x*.8,1.,-sl.y*.8)); vec3 amb=uZenith*.62+uHorizon*.42+fl*.9; vec3 lit=amb+kc*(max(dot(Nf,uKeyDir),0.)*.70+.10)/3.14159;
+  if(uNight<.4&&fm.g>.5) lit+=kc*smoothstep(.5,.95,fm.g)*(1.-smoothstep(.12,.4,uKeyDir.y))*.3;   // a low sun shines through the bubbles of a fresh trail or wake; without this it is grey on grey at sunset
+  if(uNight>.4&&fm.g>1.6) col0=min(fm.g-1.6,1.)*uNight*vec3(.0022,.0085,.0066)*(.35+1.3*sq(textureGrad(tFoam,vP*.23+uTime*.01,ox*.23,oy*.23).b*1.35));   // the fresh trail of a torpedo: tiny animals in the water glow
   // ---- local lights: star shell, burning ships, searchlights
   vec3 ls=vec3(0.), ld=vec3(0.); float cap2=mix(5.,1.7,uNight);
   if(dot(uFlareColor,uFlareColor)>0.){ vec3 L=uFlarePos-vW; float d=length(L); L/=d; vec3 E=uFlareColor/(1.+d*d/30000.); float hi=smoothstep(40.,140.,uFlarePos.y), g=glint(V,L,slm,v2+.0015,ce); g*=mix(1.,g/(g+.9),hi); ls+=soft(E*g,cap2); ld+=E*max(L.y,0.)/3.14159*mix(1.,.30,hi); }   // star shell: only the wave faces that mirror it light up, the sea between them stays dark
+  if(uBoltCol.g>0.){ vec3 E=uBoltCol*5.; ls+=soft(E*glint(V,uBoltDir,sl,v2+.009,ce),.32); ld+=E*(max(dot(Nf,uBoltDir),0.)*.9+.10)/3.14159; }   // lightning: a broad path of light on the sea and bright foam
   for(int i=0;i<MAXF;i++){ if(float(i)>=uFireN) break; vec3 L=uFireP[i].xyz-vW; float d=length(L); L/=d; vec3 E=vec3(1.,.40,.11)*uFireP[i].w/(1.+sq(d/45.)); ls+=soft(E*glint(V,L,slm,v2+.004,ce),cap2); ld+=E*(max(L.y,0.)+.05)/3.14159; }
   for(int i=0;i<MAXS;i++){ if(float(i)>=uSpotN) break; vec3 L=uSpotP[i].xyz-vW; float d=length(L); L/=d; float c=dot(-L,uSpotD[i]); float sp=smoothstep(.99905,.99965,c)+.05*smoothstep(.985,1.,c); if(sp<=0.) continue; vec3 E=vec3(.95,1.,1.05)*uSpotP[i].w*sp/(1.+sq(d/500.)); ls+=E*min(glint(V,L,sl,v2+.002,ce),20.); ld+=E*(max(L.y,0.)+.04)/3.14159; }
   body+=(uWaterScatter*1.2+vec3(.002,.005,.006))*min(ld,vec3(4.))*3.;
   col=mix(body,refl,fr)+spec+ls;
   if(foam>.003){ float fg=textureGrad(tFoam,vP*.43,ox*.43,oy*.43).g*.6+textureGrad(tFoam,vP*1.31,ox*1.31,oy*1.31).r*.4, sh=mix(.62+.42*fg,.83,smoothstep(.05,.6,px)); col=mix(col,(lit+ld)*.82*sh,foam*.93); }
-  gl_FragColor=vec4(max(skFog(col,vW),0.),1.);
+  gl_FragColor=vec4(max(skFog(col+col0,vW),0.),1.);
 }`;
 // Murk behind everything while the lens is under water, plus god rays (additive) in front.
 export const UNDER_VS = `varying vec3 vD; void main(){ vec4 q=inverse(projectionMatrix)*vec4(position.xy,1.,1.); vD=(inverse(viewMatrix)*vec4(q.xyz/q.w,0.)).xyz; gl_Position=vec4(position.xy,Z_,1.); }`;

@@ -1,0 +1,23 @@
+[
+ {
+  "name": "Bold (decoy)",
+  "author": "Wikipedia contributors",
+  "url": "https://en.wikipedia.org/wiki/Bold_(decoy)",
+  "license": "CC BY-SA 4.0; facts only, no text copied",
+  "usedFor": "The German sonar decoy of U-boats from 1942: name, start year and effect on enemy sonar"
+ },
+ {
+  "name": "Sonar decoy",
+  "author": "Wikipedia contributors",
+  "url": "https://en.wikipedia.org/wiki/Sonar_decoy",
+  "license": "CC BY-SA 4.0; facts only, no text copied",
+  "usedFor": "How hydrogen bubbles make a false sonar target"
+ },
+ {
+  "name": "False Target Shell Mk 1 Mod 0",
+  "author": "bulletpicker.com (from US Navy OP 1664, 1947)",
+  "url": "https://bulletpicker.com/false-target-shell-mk-1-mod-0.html",
+  "license": "facts only, no text copied",
+  "usedFor": "The American false target of the 1944 and 1945 missions"
+ }
+]

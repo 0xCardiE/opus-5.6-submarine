@@ -32,7 +32,7 @@ export class Ambience {
     glide(m.outLP.frequency, in_ ? lerp(2600, 1250, sunk) : 17000, now, 0.12);
     // wind
     if ((t.gust -= dt) < 0) { t.gust = rnd(0.8, 3.2); this.g1 = Math.random() ** 1.4; } this.gust = damp(this.gust, this.g1, 0.9, dt);
-    const w = 0.35 + 0.28 * hs, head = 0.8 + 0.4 * v; L.wind.set(o * (0.16 + 0.34 * this.gust) * w * head, 1, 300 + 420 * this.gust * (0.6 + 0.3 * hs)); L.wire.set(o * 0.1 * Math.max(0, this.gust - 0.35) * w, 1, 820 + 620 * this.gust); L.rain.set(o * 0.12 * (env.rain || 0));
+    const w = 0.35 + 0.28 * hs, head = 0.8 + 0.4 * v; L.wind.set(o * (0.16 + 0.34 * this.gust) * w * head, 1, 300 + 420 * this.gust * (0.6 + 0.3 * hs)); L.wire.set(o * 0.1 * Math.max(0, this.gust - 0.35) * w, 1, 820 + 620 * this.gust); L.rain.set(o * 0.12 * (world.storm?.rain ?? env.rain ?? 0));
     // sea and bow wash: the wash surges when the bow drops
     const pr = dt > 0 ? (p.pitch - this.lastPitch) / dt : 0; this.lastPitch = p.pitch || 0; const surge = clamp(1 - pr * 14, 0.6, 1.7);
     L.sea.set(o * (0.16 + 0.13 * hs) + 0.03 * i * (1 - sunk), 1, 1500 + 900 * hs); L.wash.set(o * v ** 1.3 * 0.6 * surge * (p.surfaced || p.depth < 2 ? 1 : 0.5), 0.8 + 0.3 * v, 1500 + 2600 * v);
@@ -42,7 +42,7 @@ export class Ambience {
     L.dieselP.set(dl, rate, dF); L.dieselS.set(dl * 0.92, rate * 1.017, dF * 0.92);
     // electric drive, ventilation, water along the casing
     const mot = p.diesel ? 0 : clamp(0.35 * Math.abs(full) + 0.75 * v * 1.6); L.motor.set(i * 0.27 * mot ** 0.8 * (hush ? 0.3 : 1), 0.45 + 0.95 * clamp(v * 1.7), hush ? 700 : 2400);
-    L.hum.set(i * (hush ? 0.03 : 0.2), hush ? 0.92 : 1, hush ? 260 : 700); L.murk.set(i * (0.09 + 0.12 * clamp(p.depth / 150)), 1, 150 + 80 * v); L.flow.set(i * (0.06 + 0.42 * v ** 1.2), 0.8, 240 + 500 * v);
+    L.hum.set(i * (hush ? 0.03 : 0.2) * ((p.lights ?? 1) < 1 ? 0.05 : 1), hush ? 0.92 : 1, hush ? 260 : 700); L.murk.set(i * (0.09 + 0.12 * clamp(p.depth / 150)), 1, 150 + 80 * v); L.flow.set(i * (0.06 + 0.42 * v ** 1.2), 0.8, 240 + 500 * v);
     L.clock.set(i * (hush ? 0.3 : 0.08));
     // damage
     const fl = clamp(p.flooding || 0), hurt = 1 - clamp(p.hull ?? 1); L.flood.set(i * 0.5 * Math.sqrt(fl) + o * 0.05 * Math.sqrt(fl), 0.85 + 0.25 * fl, 900 + 2200 * fl);
@@ -51,9 +51,9 @@ export class Ambience {
     const sv = this.lastScope === null || !dt ? 0 : Math.abs(p.scope - this.lastScope) / dt; this.lastScope = p.scope; this.scopeV = damp(this.scopeV, sv > 0.01 ? 1 : 0, 12, dt); if (this.wasScope && sv <= 0.01) m.play('thunk', { gain: 0.16, dest: m.inside, hull: 0.4 }); this.wasScope = sv > 0.01;
     L.scope.set(this.scopeV > 0.05 ? this.scopeV * (i * 0.2 + o * 0.03) : 0, 0.9 + 0.15 * this.scopeV);
     // nearest running torpedo of ours
-    let td = 1e9, tb = 0; for (const x of world.torpedoes || []) if (x.alive) { const d = dist2d(x, p); if (d < td) { td = d; tb = bearingTo(p, x); } }
-    if (td < 2600) { const near = 1 / (1 + (td / 210) ** 1.3); L.torp.set((i * 0.32 + o * 0.03) * near, 1.06 - 0.12 * clamp(td / 2000), 500 + 2200 * near, Math.sin(wrapPi(tb - (view?.bearing || 0))) * 0.8); } else L.torp.set(0);
-    if (i < 0.5) return;
+    let td = 1e9, tb = 0, quiet = false; for (const x of world.torpedoes || []) if (x.alive) { const d = dist2d(x, p); if (d < td) { td = d; tb = bearingTo(p, x); quiet = x.kind === 'electric'; } } // the electric one only hums
+    if (td < 2600) { const near = 1 / (1 + (td / 210) ** 1.3); L.torp.set((i * 0.32 + o * 0.03) * near * (quiet ? 0.5 : 1), (quiet ? 0.8 : 1.06) - 0.12 * clamp(td / 2000), 500 + 2200 * near, Math.sin(wrapPi(tb - (view?.bearing || 0))) * 0.8); } else L.torp.set(0);
+    if (i < 0.5 || m.still) return;
     // interior details
     if ((t.drip -= dt) < 0) { t.drip = rnd(2.5, 11) / (1 + 5 * fl + hurt); m.play('drip', { gain: rnd(0.035, 0.1), rate: rnd(0.8, 1.25), pan: rnd(-0.9, 0.9), dest: m.inside, hull: 0.9 }); }
     if (!hush && (t.clank -= dt) < 0) { t.clank = rnd(14, 45); m.play('clank', { gain: rnd(0.012, 0.035), rate: rnd(0.8, 1.2), lp: 1300, pan: rnd(-0.9, 0.9), dest: m.inside, hull: 1.2 }); }

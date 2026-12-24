@@ -14,12 +14,16 @@ import { createTorpedoes } from './models/sub/torpedo.js';
 import { createInterior } from './models/interior.js';
 import { createEffects } from './fx/effects.js';
 import { createAirFX } from './fx/air.js';
+import { createSeaSpray, ROUGH } from './fx/seaspray.js';
+import { createSeaLife } from './fx/sealife.js';
 import { OutsideCamera, OUTSIDE_FOV } from './render/outside.js';
+import { Replay } from './render/replay.js';
 import { nextRepair, newSystems } from './sim/repairs.js';
 import { SCENARIOS } from './world/scenarios.js';
 import { createTerrain } from './world/terrain.js';
 import { createLandscape } from './world/landscape.js';
 import { createSim } from './sim/sim.js';
+import { chargesNear } from './sim/leaks.js';
 import { createHUD } from './ui/hud.js';
 import { createAudio } from './audio/audio.js';
 import { CREDITS } from './credits.js';
@@ -52,7 +56,8 @@ class Game {
     this.hud = createHUD(document.getElementById('hud'), { bus: this.bus, actions: this.actions() }); this.hud.setCredits?.(CREDITS);
     this.atmo = await step(0.1, 'Reading the weather', () => createAtmosphere(this.ctx)); this.scene.add(this.atmo.group);
     this.ocean = await step(0.3, 'Filling the ocean', () => createOcean(this.ctx)); this.scene.add(this.ocean.group);
-    this.fx = await step(0.5, 'Arming torpedoes', () => createEffects(this.ctx)); this.scene.add(this.fx.group); this.airfx = createAirFX(this.ctx); this.scene.add(this.airfx.group); this.fish = createTorpedoes(this.ctx); this.scene.add(this.fish.group);
+    this.fx = await step(0.5, 'Arming torpedoes', () => createEffects(this.ctx)); this.scene.add(this.fx.group); this.airfx = createAirFX(this.ctx); this.scene.add(this.airfx.group); this.life = createSeaLife(this.ctx); this.scene.add(this.life.group); this.seaspray = createSeaSpray(this.ctx); this.seaspray.setNoise(this.atmo.noise); this.scene.add(this.seaspray.group); this.fish = createTorpedoes(this.ctx); this.scene.add(this.fish.group);
+    { const r = params.get('replay'), t = params.has('test'); this.replay = new Replay(this, { force: r === 'force', off: r === '0' || (t && !r), on: store.get('replay', true) }); } // &replay=0 never, &replay=force after every sinking; a test page shows none unless it asks
     this.interior = await step(0.65, 'Checking the control room', () => createInterior(this.ctx));
     await step(0.8, 'Raising steam', () => this.setupMenuScene());
     await step(0.92, 'Closing the hatches', () => this.warm());
@@ -62,9 +67,10 @@ class Game {
     requestAnimationFrame(() => requestAnimationFrame(() => (window.__ready = true)));
   }
   warm() { // compile programs up front, otherwise the first explosion stutters
+    const r = this.renderer, was = r.getRenderTarget(); r.setRenderTarget(this.post.main); // the scenes are drawn into this target: a program for the screen is another program
     const hidden = []; this.scene.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true; } });
     this.renderer.compile(this.scene, this.camera); hidden.forEach((o) => (o.visible = false));
-    this.renderer.compile(this.interior.scene, this.interior.camera);
+    this.renderer.compile(this.interior.scene, this.interior.camera); r.setRenderTarget(was);
   }
   resize() {
     this.dirty = true; // also redraw while the game is paused
@@ -74,7 +80,7 @@ class Game {
   }
   // ------------------------------------------------------------------ world set-up
   clearMission() {
-    this.audio?.stop?.();
+    this.replay?.reset(null); this.audio?.stop?.();
     for (const s of this.ships.values()) { this.scene.remove(s.group); s.dispose?.(); } this.ships.clear();
     if (this.sub) { this.scene.remove(this.sub.group); this.sub.dispose?.(); this.sub = null; }
     if (this.land) { this.scene.remove(this.land.group); this.land.dispose?.(); this.land = null; }
@@ -88,7 +94,7 @@ class Game {
     const p = { x: 0, z: 0, depth: 0, orderedDepth: 0, vy: 0, heading: 1.75, orderedHeading: null, rudder: 0, speed: 2.2, telegraph: 5, pitch: 0, roll: 0, surfaced: true, battery: 1, diesel: true, air: 1, hull: 1, flooding: 0, silent: false, noise: 0, visibility: 1, scope: 0, scopeWanted: false, seaFloor: 3000, tubes: [], torpedoes: 0, salvo: 1, gun: { yaw: 0, pitch: 0, ready: 1, ammo: 0, manned: false }, flak: { manned: false, yaw: Math.PI, pitch: 0.42, drum: 40, drumSize: 40, rounds: 0, reload: 1, firing: false }, systems: newSystems(), repair: { priority: null, job: null, progress: 0 }, tdc: { targetId: null, quality: 0, solution: null } };
     this.world = { t: 0, status: 'running', stats: { sunk: [] }, objectives: [], alert: 0, detection: 0, player: p, ships: [mk('m1', 'cargo', 'uk', -900, -500), mk('m2', 'tanker', 'uk', -1300, -200), mk('m3', 'destroyer', 'uk', -500, -1100)], torpedoes: [], depthCharges: [], shells: [], flares: [], contacts: [], pings: [], aircraft: [], bombs: [], airTorpedoes: [], flakShells: [], survivors: [], slicks: [] };
     for (const s of this.world.ships) this.addShip(s);
-    this.fx.setShipModels?.(this.ships); this.airfx.reset?.();
+    this.fx.setShipModels?.(this.ships); this.airfx.reset?.(); this.life.reset();
   }
   addShip(s) { const m = createShip(s.type, s.nation, this.ctx, { name: s.name }); this.ships.set(s.id, m); this.scene.add(m.group); return m; }
   toMenu() { this.state = 'menu'; this.scale = 1; this.input.enabled = false; this.input.unlock(); this.view.mode = 'menu'; this.pendingMode = null; this.bus.emit('viewChanged', { mode: 'menu' }); this.paused = false; this.fadeIn(); this.hud.setPaused?.(false); this.hud.showMenu(SCENARIOS); }
@@ -101,7 +107,7 @@ class Game {
     this.sim = createSim(sc, { terrain: this.terrain, waves: this.waves, bus: this.bus, seed: +(params.get('seed') || Date.now() % 1e6) }); this.world = this.sim.world;
     this.sub = createSubmarine(sc.boat, this.ctx, { emblem: { sc7: 'horseshoe', scapa: 'bull' }[sc.id] ?? null, number: null }); this.scene.add(this.sub.group);
     for (const s of this.world.ships) this.addShip(s);
-    this.fx.reset?.(); this.airfx.reset?.(); this.pendingMode = null; this.view.mode = 'menu'; this.ocean.reset?.(); this.fx.setShipModels?.(this.ships); this.fx.setSubmarine?.(this.sub); this.hud.setTerrain?.(this.terrain);
+    this.replay.reset(this.world); this.fx.reset?.(); this.airfx.reset?.(); this.life.reset(); this.seaspray.reset(); this.pendingMode = null; this.view.mode = 'menu'; this.ocean.reset?.(); this.fx.setShipModels?.(this.ships); this.fx.setSubmarine?.(this.sub); this.hud.setTerrain?.(this.terrain);
     this.view.bearing = this.world.player.heading; this.view.pitch = -2 * DEG; this.zoomTarget = this.view.zoom = 1; this.wantScope = this.world.player.depth > 5; this.scale = 1; this.paused = false; this.endT = 0; this.wet = 0; this.shake = this.kick = this.kickV = this.jerk = this.pulse = 0; this.damageFlash = 0; this.controlYaw = this.controlPitch = 0;
     if (this.wantScope) this.sim.cmd.setScope(true);
     this.setMode(this.world.player.depth < SUB.bridgeMaxDepth ? 'bridge' : 'control', true);
@@ -114,7 +120,7 @@ class Game {
       quitToMenu: () => { this.setupMenuScene(); this.warm(); this.toMenu(); }, steerTo: (b) => this.sim?.cmd.steerTo(b), setTelegraph: (i) => this.sim?.cmd.setTelegraph(i), setDepth: (m) => this.sim?.cmd.setDepth(m),
       setVolume: (v) => { this.audio.setVolume(v); store.set('vol', v); }, setQuality: (q) => { this.quality = this.ctx.quality = q; store.set('quality', q); this.renderScale = 1; this.resize(); }, setSensitivity: (v) => { this.sens = v; store.set('sens', v); },
       command: (n) => this.command(n), setRepair: (k) => this.repair(k),
-      setVoices: (on) => { this.audio.setVoices?.(on); store.set('voices', on); }, setMusicVolume: (v) => { this.audio.setMusicVolume?.(v); store.set('music', v); }, settings: { voices: store.get('voices', true), music: store.get('music', 1), volume: store.get('vol', 0.8), quality: this.quality, sensitivity: this.sens },
+      setVoices: (on) => { this.audio.setVoices?.(on); store.set('voices', on); }, setMusicVolume: (v) => { this.audio.setMusicVolume?.(v); store.set('music', v); }, setReplay: (on) => { this.replay.on = on; store.set('replay', on); }, settings: { voices: store.get('voices', true), replay: store.get('replay', true), music: store.get('music', 1), volume: store.get('vol', 0.8), quality: this.quality, sensitivity: this.sens },
     };
   }
   repair(key) { // a click on the system that is already first puts the crew back on its own order
@@ -123,7 +129,7 @@ class Game {
   /** the station that fits the present depth */
   station() { const p = this.world.player; return p.depth < SUB.bridgeMaxDepth && !p.scopeWanted ? 'bridge' : p.scopeWanted && p.scope > 0.55 && p.depth <= SUB.periscopeMaxDepth + 1.5 ? 'periscope' : 'control'; }
   command(n) {
-    const c = this.sim?.cmd, p = this.world?.player; if (!c || this.state !== 'play' || this.paused) return;
+    const c = this.sim?.cmd, p = this.world?.player; if (!c || this.state !== 'play' || this.paused || this.replay.active) return;
     const msg = (text, kind = 'warn') => this.bus.emit('message', { text, kind });
     if (this.view.mode === 'outside') {
       if (n === 'periscope' && p.scopeWanted) return this.setMode(this.station()); if (n === 'fire' || n === 'lock' || n === 'unlock') return n === 'fire' ? msg('Leave the outside view to aim. Press Esc.', 'info') : undefined;
@@ -132,7 +138,7 @@ class Game {
     switch (n) {
       case 'outside': if (this.pendingMode === 'outside') break; if (this.view.mode === 'outside') this.outside.next(this.world, this.ships); else { c.manGun(false); this.setMode('outside'); } break;
       case 'flak':
-        if (this.view.mode === 'flak') this.setMode('bridge'); else if (p.depth >= 1.2) msg('The flak gun needs a dry deck. Press X to surface.'); else { this.wantScope = false; c.setScope(false); this.force('flak'); } break;
+        if (this.view.mode === 'flak') this.setMode('bridge'); else if (p.depth >= 1.2) msg('The flak gun needs a dry deck. Press X to surface.'); else if (this.waves.hs > ROUGH) msg('Too much sea for the guns. The waves run over the deck.'); else { this.wantScope = false; c.setScope(false); this.force('flak'); } break;
       case 'repair': if (this.view.mode === 'flak') c.reloadFlak?.(); else { const k = nextRepair(p); if (k || p.repair?.priority) c.setRepair?.(k); else msg('Nothing is broken.', 'info'); } break;
       case 'surface': this.wantScope = false; c.setScope(false); c.surface(); break;
       case 'periscopeDepth': this.wantScope = true; c.manGun(false); c.periscopeDepth(); break;
@@ -144,19 +150,20 @@ class Game {
       case 'bridge': if (p.depth < SUB.bridgeMaxDepth) { this.wantScope = false; c.setScope(false); c.manGun(false); this.force('bridge'); } else msg('The bridge is under water. Press X to surface.'); break;
       case 'gun':
         if (this.view.mode === 'gun') { c.manGun(false); this.setMode('bridge'); }
-        else if (p.depth >= 1.2) msg('The deck gun needs a dry deck. Press X to surface.'); else { this.wantScope = false; c.setScope(false); c.manGun(true); this.force('gun'); } break;
+        else if (p.depth >= 1.2) msg('The deck gun needs a dry deck. Press X to surface.'); else if (this.waves.hs > ROUGH) msg('Too much sea for the guns. The waves run over the deck.'); else { this.wantScope = false; c.setScope(false); c.manGun(true); this.force('gun'); } break;
       case 'lock': if (p.tdc?.targetId != null && this.view.lockHeld) c.lock(null); else c.lockNearest(this.view.bearing, Math.max(4 * DEG, this.view.fov * 0.35)); break;
       case 'unlock': c.lock(null); break;
       case 'fire': if (!this.canFire() || this.view.mode === 'flak') break; if (this.view.mode === 'gun') { c.triggerGun(true); if (!this.input.held) c.triggerGun(false); } else if (this.view.mode === 'periscope' || this.view.mode === 'bridge') c.fireTorpedo({ bearing: this.view.bearing }); else msg('Raise the periscope to aim.', 'info'); break;
-      case 'salvo': c.cycleSalvo(); break; case 'silent': c.toggleSilent(); break; case 'steerToView': c.steerTo(this.view.bearing); break;
+      case 'decoy': c.releaseDecoy(); break; case 'salvo': c.cycleSalvo(); break; case 'steam': case 'electric': c.setTorpedoKind(n); break; case 'silent': c.toggleSilent(); break; case 'steerToView': c.steerTo(this.view.bearing); break;
       case 'faster': this.scale = Math.min(8, this.scale * 2); break; case 'slower': this.scale = Math.max(1, this.scale / 2); break;
+      case 'time': this.scale = this.scale >= 8 ? 1 : this.scale * 2; break; // one key: x1, x2, x4, x8 and back to x1
       case 'chart': this.hud.toggleChart?.(); this.input.unlock(); break; case 'help': this.hud.toggleHelp?.(); break;
     }
   }
   /** No weapon fires while the view changes, right after it changed, or behind the chart, the help page or the pause page: that shot was meant for something else. */
-  canFire() { return !this.pendingMode && this.time > (this.armT || 0) && !this.hud.isOverlayOpen?.(); }
+  canFire() { return !this.pendingMode && !this.replay.active && this.time > (this.armT || 0) && !this.hud.isOverlayOpen?.(); }
   bindInput() {
-    const map = { KeyX: 'surface', KeyC: 'periscopeDepth', KeyV: 'dive', KeyP: 'periscope', KeyB: 'bridge', KeyG: 'gun', KeyL: 'lock', Backspace: 'unlock', KeyF: 'salvo', KeyN: 'silent', KeyT: 'steerToView', Period: 'faster', Comma: 'slower', KeyM: 'chart', KeyH: 'help', KeyO: 'outside', KeyK: 'flak', KeyR: 'repair' };
+    const map = { KeyX: 'surface', KeyC: 'periscopeDepth', KeyV: 'dive', KeyP: 'periscope', KeyB: 'bridge', KeyG: 'gun', KeyL: 'lock', Backspace: 'unlock', KeyF: 'salvo', KeyN: 'silent', KeyJ: 'decoy', Digit1: 'steam', Digit2: 'electric', Numpad1: 'steam', Numpad2: 'electric', KeyU: 'steerToView', KeyT: 'time', Period: 'faster', Comma: 'slower', KeyM: 'chart', KeyH: 'help', KeyO: 'outside', KeyK: 'flak', KeyR: 'repair' };
     this.input.handlers = {
       key: (k) => {
         if (this.state !== 'play') return; if (k === 'Escape') { if (this.hud.closeOverlay?.()) return; if (this.view.mode === 'outside' && !this.paused) { this.setMode(this.station()); return; } this.pause(!this.paused); return; }
@@ -203,14 +210,14 @@ class Game {
     if (now) return apply(); this.pendingMode = mode; this.fade.to = 0; this.fade.then = apply;
   }
   autoMode() {
-    const p = this.world.player, m = this.pendingMode || this.view.mode, c = this.sim.cmd;
-    if (m === 'gun' && p.depth > 1.2) { c.manGun(false); this.setMode(p.depth < SUB.bridgeMaxDepth ? 'bridge' : 'control'); return; }
-    if (m === 'flak' && p.depth > 1.2) { c.manFlak?.(false); this.setMode(p.depth < SUB.bridgeMaxDepth ? 'bridge' : 'control'); return; }
+    const p = this.world.player, m = this.pendingMode || this.view.mode, c = this.sim.cmd, inside = !!this.sub.crew?.inside;
+    if (m === 'gun' && p.depth > 1.2) { c.manGun(false); this.setMode(p.depth < SUB.bridgeMaxDepth && !inside ? 'bridge' : 'control'); return; }
+    if (m === 'flak' && p.depth > 1.2) { c.manFlak?.(false); this.setMode(p.depth < SUB.bridgeMaxDepth && !inside ? 'bridge' : 'control'); return; }
     if (this.wantScope && !p.scopeWanted && p.depth <= SUB.periscopeMaxDepth && p.depth > 6 && p.vy > -1.2) c.setScope(true);
     const scopeUsable = p.scopeWanted && p.scope > 0.55 && p.depth <= SUB.periscopeMaxDepth + 1.5;
-    if (m === 'bridge') { if (p.depth > SUB.bridgeMaxDepth) this.setMode('control'); else if (scopeUsable) this.setMode('periscope'); }
-    else if (m === 'periscope') { if (!scopeUsable) this.setMode(p.depth < 1.2 ? 'bridge' : 'control'); }
-    else if (m === 'control') { if (scopeUsable) this.setMode('periscope'); else if (p.depth < 1.2 && !p.scopeWanted) this.setMode('bridge'); }
+    if (m === 'bridge') { if (p.depth > SUB.bridgeMaxDepth || inside) this.setMode('control'); else if (scopeUsable) this.setMode('periscope'); }
+    else if (m === 'periscope') { if (!scopeUsable) this.setMode(p.depth < 1.2 && !inside ? 'bridge' : 'control'); }
+    else if (m === 'control') { if (scopeUsable) this.setMode('periscope'); else if (p.depth < 1.2 && !p.scopeWanted && !inside) this.setMode('bridge'); }
   }
   controls(dt) {
     const i = this.input, v = this.view, c = this.sim.cmd, m = i.take(), sens = 0.0022 * this.sens * Math.min(1, v.fov / (50 * DEG));
@@ -242,31 +249,34 @@ class Game {
       const pitch = (gp * Math.cos(rel) + gr * Math.sin(rel)) * k, roll = (gr * Math.cos(rel) - gp * Math.sin(rel)) * k * (v.zoom > 2 ? 0.4 : 1);
       cam.rotation.set(v.pitch + pitch * (v.zoom > 2 ? 0.25 : 1), -v.bearing, roll);
     }
+    if (this.waves.hs > ROUGH && p.depth < 0.5 && v.mode !== 'menu' && v.mode !== 'outside') cam.position.y = Math.max(cam.position.y, this.waves.heightAt(cam.position.x, cam.position.z) + 0.7); // the men duck, the wave goes over them
     if (this.shake > 0.002) { const s = this.shake, n = (f, o) => Math.sin(t * f + o) * Math.sin(t * f * 0.37 + o * 2.1), z = 1 / Math.sqrt(v.zoom); cam.rotateX(n(47, 1) * 0.022 * s * z); cam.rotateY(n(53, 4) * 0.018 * s * z); cam.rotateZ(n(41, 7) * 0.03 * s); cam.position.y += n(61, 3) * 0.06 * s; }
     // recoil: the deck gun throws the view up and it settles; the flak gun hammers the shoulder, but the sight stays on the aim point
     if (this.kickV || this.kick) { for (let k = 0, n = Math.min(8, Math.ceil(dt / 0.012)), e = Math.min(dt / (n || 1), 0.012); k < n; k++) { this.kickV += (-(this.kick || 0) * 70 - this.kickV * 11) * e; this.kick = (this.kick || 0) + this.kickV * e; } if (Math.abs(this.kick) + Math.abs(this.kickV) < 1e-4) this.kick = this.kickV = 0; if (v.mode === 'gun') { cam.rotateX(this.kick); cam.position.y += this.kick * 0.9; } }
     if (this.jerk > 0.01) { if (v.mode === 'flak') { cam.updateMatrixWorld(); const m = cam.matrixWorld.elements; cam.position.x += m[8] * 0.011 * this.jerk; cam.position.y += m[9] * 0.011 * this.jerk; cam.position.z += m[10] * 0.011 * this.jerk; } this.jerk *= Math.exp(-dt * 16); }
     this.shake *= Math.exp(-dt * 2.2); this.pulse = (this.pulse || 0) * Math.exp(-dt * 7);
     v.eyeX = cam.position.x; v.eyeY = cam.position.y; v.eyeZ = cam.position.z; cam.fov = v.fov / DEG; cam.near = v.mode === 'periscope' ? 1.2 : v.mode === 'menu' ? 1 : v.mode === 'outside' ? 0.5 : v.mode === 'flak' ? 0.14 : 0.28; OutsideCamera.fog(this.env, v.mode === 'outside'); cam.updateProjectionMatrix(); cam.updateMatrixWorld(true);
+    const U = this.env.uniforms, B = this.sub.layout.bridge; U.uDeckInv.value.copy(this.sub.group.matrixWorld).invert(); U.uDeckBox.value.set(1.25, B[0], B[1], v.mode === 'bridge' || v.mode === 'gun' || v.mode === 'flak' ? 1 : 0); // for the mist around the tower
     const under = cam.position.y < this.waves.heightAt(cam.position.x, cam.position.z) - 0.05; this.env.uniforms.uCamUnder.value = under ? 1 : 0;
     if (under) this.wet = 1; else this.wet = Math.max(0, this.wet - dt * 0.3); this.under = under;
   }
   // ------------------------------------------------------------------ main loop
   tick(dt) { // dt real seconds; public so that tests can fast-forward
     const w = this.world, playing = this.state === 'play' && !this.paused; if (this.paused) return;
+    if (this.scale > 1 && this.state === 'play' && chargesNear(w)) this.scale = 1; // charges sink towards us: nobody winds the clock
     const sdt = dt * (playing ? this.scale : 1); this.time += dt; this.env.uniforms.uTime.value = this.time; this.waveT = (this.waveT || 0) + sdt; this.waves.update(this.waveT);
     if (this.sim && this.state !== 'menu') {
-      if (playing) this.controls(dt); this.sim.cmd.setView?.(this.view); const n = Math.max(1, Math.ceil(sdt / 0.05)); for (let i = 0; i < n; i++) this.sim.step(sdt / n); if (playing) this.autoMode();
-      if (this.endT > 0 && (this.endT -= dt) <= 0) { this.state = 'ended'; this.input.enabled = false; this.input.unlock(); store.set('best.' + this.scenario.id, Math.max(store.get('best.' + this.scenario.id, 0), w.stats.tonnage || 0)); this.hud.showEnd(w, this.endInfo); }
+      if (playing) this.controls(dt); this.sim.cmd.setView?.(this.view); const n = Math.max(1, Math.ceil(sdt / 0.05)); for (let i = 0; i < n; i++) { this.sim.step(sdt / n); this.replay.record(); } if (playing) this.autoMode();
+      if (this.endT > 0 && !this.replay.due && (this.endT -= dt) <= 0) { this.state = 'ended'; this.input.enabled = false; this.input.unlock(); store.set('best.' + this.scenario.id, Math.max(store.get('best.' + this.scenario.id, 0), w.stats.tonnage || 0)); this.hud.showEnd(w, this.endInfo); }
     } else { w.t += dt; w.player.x += Math.sin(w.player.heading) * w.player.speed * dt; w.player.z -= Math.cos(w.player.heading) * w.player.speed * dt; for (const s of w.ships) { s.x += Math.sin(s.heading) * s.speed * dt; s.z -= Math.cos(s.heading) * s.speed * dt; } }
     this.view.timeScale = this.scale; this.view.paused = this.paused;
-    this.sub.update(sdt, w.player); this.placeCamera(dt);
+    this.sub.update(sdt, w.player, w, this.view); this.placeCamera(dt);
     if (this.land && this.terrain?.isOpenSea) this.land.group.visible = !this.under;
     const out = this.view.mode === 'outside' && this.state !== 'menu'; this.fish.update(sdt, w, out);
     for (const m of this.ships.values()) m.live = false;
-    for (const s of w.ships) { const m = this.ships.get(s.id); if (!m) continue; m.live = true; m.update(sdt, s); if (out && !s.sink && !this.known(s)) m.group.visible = false; }
+    for (const s of w.ships) { const m = this.ships.get(s.id); if (!m) continue; m.live = true; m.update(sdt, s); m.group.visible = !(out && !s.sink && !this.known(s)); }
     for (const m of this.ships.values()) if (!m.live) m.group.visible = false; // deep wrecks leave the list
-    this.land?.update(sdt, w); this.fx.update(sdt, w); this.airfx.update(sdt, w); this.focus = this.focus || new THREE.Vector3(); this.focus.copy(out ? this.outside.f : this.sub.group.position); this.atmo.update(sdt, w, this.focus); this.ocean.update(sdt, w);
+    this.land?.update(sdt, w); this.fx.update(sdt, w); this.airfx.update(sdt, w); this.life.update(sdt, w, this.sub, this.view); this.seaspray.update(sdt, w, this.sub, this.view); this.focus = this.focus || new THREE.Vector3(); this.focus.copy(out ? this.outside.f : this.sub.group.position); this.atmo.update(sdt, w, this.focus); this.ocean.update(sdt, w);
     if (this.view.mode === 'control') { const cv = this._cv || (this._cv = {}); Object.assign(cv, this.view, { bearing: wrap2pi(w.player.heading + this.controlYaw), pitch: this.controlPitch }); this.interior.update(dt, w, cv); }
     this.damageFlash *= Math.exp(-dt * 1.6);
   }
@@ -274,21 +284,24 @@ class Game {
   known(s) { for (const c of this.world.contacts) if (c.shipId === s.id) return true; const c = this.camera.position; return (s.x - c.x) ** 2 + (s.z - c.z) ** 2 < 62500; }
   frame(t) { // t: display time of the frame; steadier than the clock, so motion does not judder
     const now = t || performance.now(), raw = Math.max(0, (now - this.last) / 1000), dt = Math.min(0.1, raw); this.last = now;
-    const f = this.fade; f.v = f.to > f.v ? Math.min(1, f.v + dt * 2.6) : Math.max(0, f.v - dt * 5); if (f.v <= 0 && f.then) { const g = f.then; f.then = null; g(); }
-    this.tick(dt); this.hud.update(dt, this.world, this.view); this.audio.update(dt, this.world, this.view);
+    if (this.replay?.active) { this.replay.frame(dt); this.autoScale(raw); if (!this.paused || this.dirty) { this.dirty = false; this.draw(); } return; } // the world waits
+    const f = this.fade; f.v = f.to > f.v ? Math.min(1, f.v + dt * 2.6) : Math.max(f.to, f.v - dt * 5); if (f.v <= 0 && f.then) { const g = f.then; f.then = null; g(); }
+    this.tick(dt); this.replay.watch(); this.hud.update(dt, this.world, this.view); this.audio.update(dt, this.world, this.view.mode === 'control' && this._cv ? this._cv : this.view);
     this.autoScale(raw); if (!this.paused || this.dirty) { this.dirty = false; this.draw(); } // scale first: a resize clears the canvas, so it must be drawn again in the same frame
   }
   draw() {
-    const v = this.view, ctl = v.mode === 'control' && this.state !== 'menu'; this.renderer.info.reset();
-    const P = this._pp || (this._pp = {}); P.scope = v.mode === 'periscope' ? 1 : 0; P.wet = ctl ? 0 : v.mode === 'periscope' ? Math.max(smoothstep(0, 1, this.wet), 0.95 * (1 - (this.world.player.systems?.periscope ?? 1))) : v.mode === 'outside' && !this.under ? 0.45 * smoothstep(0.3, 1, this.wet) : 0; P.damage = this.damageFlash; P.fade = this.fade.v; P.under = !ctl && this.under ? 1 : 0; P.night = ctl ? 0 : this.env.uniforms.uNight.value; P.exposure = ctl ? this.interior.exposure || 1 : this.env.exposure * (1 + (0.12 + 0.2 * P.night) * (this.pulse || 0)); if (v.mode === 'outside' && P.under) P.exposure *= OutsideCamera.exposure(this.env, -this.camera.position.y); P.blur = this.paused ? 0.6 : 0; P.shock = this.fx.deep.shock; if (ctl) P.shock.w = 0; P.grain = ctl || P.night > 0.5 ? 0.022 : 0.014;
+    if (this.replay?.film) return this.replay.draw(); const v = this.view, ctl = v.mode === 'control' && this.state !== 'menu'; this.renderer.info.reset();
+    const P = this._pp || (this._pp = {}); P.scope = v.mode === 'periscope' ? 1 : 0; P.wet = ctl ? 0 : v.mode === 'periscope' ? Math.max(smoothstep(0, 1, this.wet), 0.95 * (1 - (this.world.player.systems?.periscope ?? 1))) : v.mode === 'outside' && !this.under ? 0.45 * smoothstep(0.3, 1, this.wet) : 0; if (!ctl && !P.under && this.waves.hs > ROUGH && v.mode !== 'menu') P.wet = Math.max(P.wet, v.mode === 'outside' ? 0 : 0.75 * this.seaspray.wet, this.rainGlass()); P.damage = this.damageFlash * (ctl ? 0.22 : 1); P.fade = this.fade.v; P.under = !ctl && this.under ? 1 : 0; P.night = ctl ? 0 : this.env.uniforms.uNight.value; P.exposure = ctl ? this.interior.exposure || 1 : this.env.exposure * (1 + (0.12 + 0.2 * P.night) * (this.pulse || 0)); if (v.mode === 'outside' && P.under) P.exposure *= OutsideCamera.exposure(this.env, -this.camera.position.y); P.blur = this.paused ? 0.6 : 0; P.shock = this.fx.deep.shock; if (ctl) P.shock.w = 0; P.grain = ctl || P.night > 0.5 ? 0.022 : 0.014;
     if (ctl) this.post.render(this.interior.scene, this.interior.camera, this.time, P); else this.post.render(this.scene, this.camera, this.time, P);
   }
+  /** drops on the glass: periscope and binoculars in the rain */
+  rainGlass() { const v = this.view, r = this.env.uniforms.uRain.value; return v.mode === 'periscope' ? 0.3 * r * clamp(this.world.player.scope || 0) : v.mode === 'bridge' ? 0.3 * r * smoothstep(1.8, 3, v.zoom) : 0; }
   autoScale(raw) { // drop the resolution when the machine cannot hold ~45 fps
     const a = this.fpsAcc; if (raw > 0.25) return; a.t += raw; a.n++; if (a.t < 1.5) return; const fps = a.n / a.t; window.__stats = { fps: Math.round(fps), calls: this.renderer.info.render.calls, tris: this.renderer.info.render.triangles, scale: this.renderScale }; a.t = a.n = 0;
     if (params.has('test')) return; a.bad = fps < 42 ? a.bad + 1 : 0; if (a.bad >= 2 && this.renderScale > 0.55) { this.renderScale = Math.max(0.55, this.renderScale - 0.15); a.bad = 0; this.resize(); }
   }
   /** test helper: simulate s seconds without drawing */
-  skip(s) { for (let t = 0; t < s; t += 1 / 20) this.tick(1 / 20); this.fade.v = this.fade.to; if (this.fade.then) { const g = this.fade.then; this.fade.then = null; g(); this.fade.v = 1; } }
+  skip(s) { this.replay.stop(); this.replay.fast = true; for (let t = 0; t < s; t += 1 / 20) this.tick(1 / 20); this.replay.fast = false; this.fade.v = this.fade.to; if (this.fade.then) { const g = this.fade.then; this.fade.then = null; g(); this.fade.v = 1; } }
 }
 function fatal(msg) { const el = document.getElementById('fatal'); el.textContent = msg; el.style.display = 'grid'; }
 try { const g = new Game(); g.load().catch((e) => { console.error(e); fatal('Silent Killer could not start: ' + e.message); }); } catch (e) { console.error(e); fatal('Silent Killer needs WebGL 2. Turn on hardware acceleration in your browser and reload.'); }

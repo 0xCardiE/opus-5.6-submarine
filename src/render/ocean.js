@@ -19,8 +19,9 @@ export function createOcean(ctx) {
     tCas0: { value: cas.rt[0].texture }, tCas1: { value: cas.rt[1].texture }, tCas2: { value: cas.rt[2].texture }, tFoam: { value: foamTex }, tNear: { value: wakes.near.texture }, tFar: { value: wakes.far.texture },
     uMss: { value: new THREE.Vector3() }, uLag: { value: v4s(NUM_WAVES) }, uCap: { value: new THREE.Vector4() }, uWind: { value: new THREE.Vector2() },
     uFireP: { value: v4s(4) }, uFireN: { value: 0 }, uSpotP: { value: v4s(3) }, uSpotD: { value: Array.from({ length: 3 }, () => new THREE.Vector3()) }, uSpotN: { value: 0 },
-    tRefl: { value: mirror?.rt.texture || null }, uReflM: { value: mirror?.matrix || new THREE.Matrix4() }, uReflOn: { value: 0 }, uMove: { value: new THREE.Vector2() },
+    uGale: { value: 0 }, tRefl: { value: mirror?.rt.texture || null }, uReflM: { value: mirror?.matrix || new THREE.Matrix4() }, uReflOn: { value: 0 }, uMove: { value: new THREE.Vector2() },
   };
+  ctx.swell = { tCas0: u.tCas0, uCasAmp: u.uCasAmp };   // the fine swell near the eye, for foam and oil that lie on this surface
   const mat = new THREE.ShaderMaterial({ uniforms: u, vertexShader: OCEAN_VS, fragmentShader: OCEAN_FS, side: THREE.DoubleSide });
   const mesh = new THREE.Mesh(makeGrid(rows, cols), mat); mesh.frustumCulled = false; mesh.name = 'sea'; mesh.receiveShadow = mesh.castShadow = false; group.add(mesh);
   const wedge = {}; let drawn = true, seaKey = null;
@@ -38,15 +39,15 @@ export function createOcean(ctx) {
     u.uMss.value.set(mss * 0.24, mss * 0.33, mss * 0.33); u.uCasAmp.value.set(Math.sqrt(mss * 0.24) * 0.85, 0);
     u.uWind.value.set(Math.sin(waves.windDir), -Math.cos(waves.windDir)).multiplyScalar(U * 0.12);
     let v = 0; waves.waves.forEach((w, i) => { v += (w.Q * w.k * w.a) ** 2 / 2; const a = w.om * 1.6, b = w.om * 4; u.uLag.value[i].set(Math.cos(a), Math.sin(a), Math.cos(b), Math.sin(b)); });
-    const sj = Math.max(0.02, Math.sqrt(v)), z = 2.35 - 0.6 * Math.log(Math.max(0.2, hs)); u.uCap.value.set(1 - z * sj, sj, clamp((hs - 0.45) / 0.3), clamp((hs - 0.9) / 1.2));
+    const sj = Math.max(0.02, Math.sqrt(v)), z = 2.35 - 0.6 * Math.log(Math.max(0.2, hs)); u.uCap.value.set(1 - z * sj, sj, clamp((hs - 0.45) / 0.3), clamp((hs - 0.9) / 1.2)); u.uGale.value = clamp((hs - 2.6) / 1.4);
   }
   function lights(world) {
     const cam = ctx.camera.position, F = u.uFireP.value; let n = 0; const near = (s) => (s.x - cam.x) ** 2 + (s.z - cam.z) ** 2, t = waves.time, day = 0.08 + 0.92 * Math.sqrt(u.uNight.value), fp = u.uFlarePos.value, fc = u.uFlareColor.value;
     for (const s of world?.ships || []) { if (!(s.fire > 0.05) || s.state === 'sunk' || (fc.x > 0 && fp.y < 60 && Math.hypot(fp.x - s.x, fp.z - s.z) < s.length * 0.6)) continue; // that fire already is the shared flare light
       let i = n; if (n === 4) { i = 0; for (let j = 1; j < 4; j++) if (F[j]._d > F[i]._d) i = j; if (near(s) > F[i]._d) continue; } else n++;
-      const fl = 0.8 + 0.09 * Math.sin(t * 4.3 + s.x) + 0.05 * Math.sin(t * 7.1 + s.z); F[i].set(s.x, Math.max(5, s.height * 0.45 + (s.sink?.y || 0)), s.z, 9 * s.fire * fl * day); F[i]._d = near(s); }
+      const fl = 0.8 + 0.09 * Math.sin(t * 4.3 + s.x) + 0.05 * Math.sin(t * 7.1 + s.z); const o = ctx.fireAt?.get(s.id), at = o && Math.abs(world.t - o.t) < 1 ? o : null; F[i].set(at ? at.x : s.x, Math.max(5, at ? at.y + 4 : s.height * 0.45 + (s.sink?.y || 0)), at ? at.z : s.z, 9 * s.fire * fl * day * (at ? at.k : 1)); F[i]._d = near(s); }
     u.uFireN.value = n; let m = 0;
-    for (const s of world?.ships || []) { if (m >= 3 || !s.light?.on || s.state === 'sunk') continue; const cp = Math.cos(s.light.pitch || 0); u.uSpotP.value[m].set(s.x, s.height * 0.6, s.z, 26); u.uSpotD.value[m++].set(Math.sin(s.light.yaw) * cp, Math.sin(s.light.pitch || 0), -Math.cos(s.light.yaw) * cp); }
+    for (const s of world?.ships || []) { if (m >= 3 || !s.light?.on || s.state === 'sunk') continue; const cp = Math.cos(s.light.pitch || 0); u.uSpotP.value[m].set(s.x, s.height * 0.6, s.z, 26 - 19 * u.uGale.value); u.uSpotD.value[m++].set(Math.sin(s.light.yaw) * cp, Math.sin(s.light.pitch || 0), -Math.cos(s.light.yaw) * cp); }
     u.uSpotN.value = m;
   }
   const off = [
@@ -62,7 +63,7 @@ export function createOcean(ctx) {
     const c = ctx.camera.position, x = c.x - eye.x, z = c.z - eye.z, l = Math.hypot(x, z), m = u.uMove.value; eye.copy(c); if (!(l < 6)) return; const k = Math.min(1, 1.2 / Math.max(l, 1e-6)); m.x += (x * k - m.x) * 0.15; m.y += (z * k - m.y) * 0.15;
   }
   return {
-    group,
+    group, wakes,
     addFoam(x, z, radius = 5, strength = 1) { wakes.add(x, z, radius, strength); },
     update(dt, world) {
       const key = waves.waves; if (key !== seaKey) { seaKey = key; sea(); }

@@ -2,13 +2,14 @@ import * as THREE from 'three';
 import { createClouds } from './atmosphere/clouds.js';
 import { createSkyDome } from './atmosphere/skydome.js';
 import { createStars } from './atmosphere/stars.js';
-import { createMist, createRain } from './atmosphere/weather.js';
+import { createMist, createRain, createSqualls } from './atmosphere/weather.js';
+import { createLightning } from './atmosphere/lightning.js';
 const SHADOW_HALF = 48; // metres; covers the 67 m submarine at any heading
 /** Sky, light and weather. -> { group, sun, update(dt, world, focus), setPreset(name), flash(strength), dispose() } */
 export function createAtmosphere(ctx) {
   const { env, scene, renderer, camera, bus } = ctx, eu = env.uniforms, group = new THREE.Group(); group.name = 'atmosphere';
-  const clouds = createClouds(ctx), dome = createSkyDome(ctx, clouds), stars = createStars(ctx, clouds.uniforms), mist = createMist(ctx, clouds.uniforms.uCloudNoise), rain = createRain(ctx);
-  group.add(dome.mesh, stars.points, mist.mesh, rain.mesh);
+  const clouds = createClouds(ctx), dome = createSkyDome(ctx, clouds), stars = createStars(ctx, clouds.uniforms), mist = createMist(ctx, clouds.uniforms.uCloudNoise), wx = { ...ctx, cloudNoise: clouds.uniforms.uCloudNoise }, rain = createRain(wx), squalls = createSqualls(wx), bolt = createLightning(ctx);
+  group.add(dome.mesh, stars.points, mist.mesh, squalls.mesh, rain.mesh, bolt.mesh);
   // --- lights
   const sun = new THREE.DirectionalLight(0xffffff, 1); sun.castShadow = true;
   const ms = ctx.quality === 'high' ? 2048 : 1024; sun.shadow.mapSize.set(ms, ms);
@@ -26,13 +27,14 @@ export function createAtmosphere(ctx) {
     const old = envRT; envRT = rt; if (!old || scene.environment === old.texture) scene.environment = rt.texture; old?.dispose();
   };
   // --- flashes
-  let flashV = 0, flashHold = 0, flicker = 0, lightning = 0, nextBolt = 8, clock = 0, preset = env.preset;
+  let flashV = 0, flashHold = 0, clock = 0, lastT = 0, preset = env.preset;
   const flash = (s) => { flashV = Math.min(1.6, Math.max(flashV, s)); flashHold = 0.05; };
   const flashAt = (pos, power, reach) => { if (!pos) return; const d = Math.hypot(pos.x - focusP.x, pos.z - focusP.z); const v = power * Math.exp(-d / reach); if (v > 0.01) flash(v); };
   const focusP = new THREE.Vector3();
   const off = [
     bus?.on('torpedoHit', (e) => { if (!e.dud) flashAt(e.pos, 0.45, 2500); }),
     bus?.on('shipExplosion', (e) => flashAt(e.pos, 0.75 * Math.min(1.6, 0.6 + (e.size ?? 1) * 0.4), 4500)),
+    bus?.on('lightning', (e) => bolt.strike(e, preset.clouds?.base ?? 700)),
     bus?.on('gunFired', (e) => { if (e.kind === 'main') flashAt(e.pos, 0.13, 1800); }),
   ];
   // --- shadow frame
@@ -53,22 +55,27 @@ export function createAtmosphere(ctx) {
     d.uShafts.value = c.shafts ?? 0; V3(d.uSunDisc.value, p.sunDisc ?? 0); d.uMoonPhase.value = p.moonPhase ?? 0.3;
     stars.setSky(p.lat ?? 0.8, p.lst ?? 2, p.starGain ?? 1); d.uPole.value.set(...galPole).applyMatrix3(stars.uRot.value).normalize();
     clouds.setPreset(p); dome.renderAurora(clock);
-    mist.uniforms.uMist.value = p.mist ?? 0; mist.mesh.visible = (p.mist ?? 0) > 0; rain.mesh.visible = p.rain > 0;
-    const wd = (p.sea?.windFrom ?? 0) + Math.PI, ws = 2.2 * (p.sea?.hs ?? 1); rain.uniforms.uWindV.value.set(Math.sin(wd) * ws, -Math.cos(wd) * ws);
+    mist.uniforms.uMist.value = p.mist ?? 0; mist.mesh.visible = (p.mist ?? 0) > 0; rain.mesh.visible = p.rain > 0; bolt.clear(); squalls.update(null); squalls.uniforms.uTopY.value = (c.base ?? 700) * 1.12;
+    const wd = (p.sea?.windFrom ?? 0) + Math.PI, ws = 2.2 * (p.sea?.hs ?? 1); rain.uniforms.uWindV.value.set(Math.sin(wd) * ws, -Math.cos(wd) * ws); squalls.uniforms.uLean.value.set(-Math.sin(wd) * 0.22, Math.cos(wd) * 0.22);
     rebuildEnv(); placeSun(focusP);
   }
   const ga = 12.857 * Math.PI / 12, gd = 27.13 * Math.PI / 180, galPole = [Math.cos(gd) * Math.cos(ga), Math.sin(gd), -Math.cos(gd) * Math.sin(ga)];
+  /** rain and squalls follow the sim; a preset with rain but no sim storm keeps its steady rain */
+  function weather(world) {
+    const s = world?.storm, r = s ? s.rain : preset.rain, more = s ? Math.max(0, (r - preset.rain) / Math.max(0.05, 1 - preset.rain)) : 0; eu.uRain.value = r; eu.uFogDensity.value = preset.fogDensity * (1 + (preset.fogRain ?? 0) * more); squalls.update(s || null);
+    const R = rain.uniforms, c = camera?.position; R.uResY.value = renderer.domElement.height || 720; R.uSpotP.value.w = 0; if (c) for (const q of world?.ships || []) { if (!q.light?.on || q.state === 'sunk') continue; const cp = Math.cos(q.light.pitch || 0), dx = c.x - q.x, dz = c.z - q.z, sx = Math.sin(q.light.yaw) * cp, sz = -Math.cos(q.light.yaw) * cp; if ((dx * sx + dz * sz) / Math.max(1, Math.hypot(dx, dz)) < 0.997) continue; R.uSpotP.value.set(q.x, q.height * 0.6, q.z, 2.2); R.uSpotD.value.set(sx, Math.sin(q.light.pitch || 0), sz); }
+  }
   function update(dt, world, focus) {
     dt = Math.min(dt, 0.1); clock += dt; if (focus) focusP.copy(focus);
     const near = (focus && camera) ? focusP : focusP; placeSun(near);
     clouds.update(dt); if ((frame++ & 1) === 0) dome.renderAurora(clock); stars.update();
     const w = preset.sea?.windFrom ?? 0; mist.uniforms.uWind.value.x -= Math.sin(w) * dt * 1.6; mist.uniforms.uWind.value.y += Math.cos(w) * dt * 1.6;
-    // flashes: short hold then fast decay with a little flicker
-    if (preset.lightning > 0) { nextBolt -= dt; if (nextBolt <= 0) { nextBolt = 5 + Math.random() * 22 / preset.lightning; lightning = 0.35 + Math.random() * 0.3; } }
-    if (lightning > 0) { if (Math.random() < dt * 22) flash(lightning * (0.3 + Math.random() * 0.5)); lightning = Math.max(0, lightning - dt * 1.1); }
+    if (preset.rain > 0) weather(world);
+    // flashes of explosions and guns: short hold, then a fast decay; lightning has its own direction
     if (flashHold > 0) flashHold -= dt; else flashV *= Math.exp(-dt * 5.5); if (flashV < 0.002) flashV = 0;
-    flicker = 1; const amb = flashV * flicker * (0.02 + 0.12 * (1 - eu.uNight.value) + 0.035 * eu.uNight.value);
-    eu.uFlash.value = amb; flashLight.intensity = amb * 2.2; hemi.intensity = (preset.hemi ?? 0.5) + (flashV > 0 ? flashV * flicker * 0.5 : 0);
+    const amb = flashV * (0.02 + 0.12 * (1 - eu.uNight.value) + 0.035 * eu.uNight.value);
+    eu.uFlash.value = amb; flashLight.intensity = amb * 2.2; hemi.intensity = (preset.hemi ?? 0.5) + (flashV > 0 ? flashV * 0.5 : 0);
+    bolt.fast = dt > (eu.uTime.value - lastT) * 1.5; lastT = eu.uTime.value; if (camera) bolt.update(camera.position); const L = bolt.light; if (L > amb) { flashLight.position.copy(bolt.dir); flashLight.intensity = L * 1.5 + amb; hemi.intensity += L * 1.1; } else flashLight.position.set(0.3, 1, 0.2);
     // star shells: magnesium flare swinging under its parachute; the nearest bright one drives the uniforms and the point light
     let best = null, bs = 0; const fl = world?.flares; if (fl) for (let i = 0; i < fl.length; i++) { const f = fl[i], d2 = (f.x - focusP.x) ** 2 + (f.z - focusP.z) ** 2, s = Math.min(1, (f.life ?? 1) * 6) * 1e6 / (d2 + 4e5); if (s > bs) { bs = s; best = f; } }
     if (best) {
@@ -79,6 +86,6 @@ export function createAtmosphere(ctx) {
   }
   let frame = 0;
   setPreset(env.name || 'tropic');
-  return { group, sun, _debug: { clouds, dome, stars }, update, setPreset, flash,
-    dispose() { off.forEach((f) => f?.()); clouds.dispose(); dome.dispose(); stars.dispose(); mist.dispose(); rain.dispose(); if (scene.environment === envRT?.texture) scene.environment = null; envRT?.dispose(); pmrem.dispose(); sun.shadow.map?.dispose(); group.removeFromParent(); } };
+  return { group, sun, noise: clouds.uniforms.uCloudNoise, _debug: { clouds, dome, stars }, update, setPreset, flash,
+    dispose() { off.forEach((f) => f?.()); clouds.dispose(); dome.dispose(); stars.dispose(); mist.dispose(); rain.dispose(); squalls.dispose(); bolt.dispose(); if (scene.environment === envRT?.texture) scene.environment = null; envRT?.dispose(); pmrem.dispose(); sun.shadow.map?.dispose(); group.removeFromParent(); } };
 }

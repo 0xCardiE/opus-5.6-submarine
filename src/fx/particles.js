@@ -8,7 +8,7 @@ export const MAX_FIRES = 6;
 const VS = FOG_GLSL + /* glsl */`
 attribute vec4 i0,i1,i2,i3,i4,i5;
 uniform vec4 uFireP[${MAX_FIRES}]; uniform vec3 uFireC[${MAX_FIRES}]; uniform vec3 uFlarePos,uFlareColor;
-varying vec2 vQ; varying vec4 vCell; flat varying vec3 cR,cL,cT,cD,cF,cB; flat varying vec3 vFogS,vFogT; flat varying vec4 vCol; flat varying vec4 vMisc; varying vec2 vY;
+varying vec2 vQ; varying vec4 vCell; flat varying vec3 cR,cL,cT,cD,cF,cB; flat varying vec3 vFogS,vFogT; flat varying vec4 vCol; flat varying vec4 vMisc; varying vec2 vY; varying vec4 vDk; uniform mat4 uDeckInv; uniform vec4 uDeckBox;
 vec3 R_,U_,F_;
 void addL(vec3 l,vec3 c){ vec3 w=vec3(dot(l,R_),dot(l,U_),dot(l,F_)); vec3 s=w*w; if(w.x>0.) cR+=c*s.x; else cL+=c*s.x; if(w.y>0.) cT+=c*s.y; else cD+=c*s.y; if(w.z>0.) cF+=c*s.z; else cB+=c*s.z; }
 void main(){
@@ -41,12 +41,13 @@ void main(){
   vFogS=skFog(vec3(0.),P); vFogT=max(skFog(vec3(1.),P)-vFogS,0.);
   vY=vec2(wp.y*(uCamUnder>.5?-1.:1.),max(i4.z*size,.05));
   vec4 mv=viewMatrix*vec4(wp,1.); gl_Position=projectionMatrix*mv;
-  float b=min(.4,(i5.w*size)/max(-mv.z,.5)); vec4 c2=projectionMatrix*vec4(mv.xyz*(1.-b),1.); if(c2.w>.3) gl_Position.z=c2.z/c2.w*gl_Position.w; // pulled to the viewer: hides hull intersections
+  vDk=vec4((uDeckInv*vec4(wp,1.)).xyz,uDeckBox.w);
+  float b=min(.4,(i5.w*size)/max(-mv.z,.5))*(1.-uDeckBox.w*(1.-smoothstep(14.,40.,-mv.z))); vec4 c2=projectionMatrix*vec4(mv.xyz*(1.-b),1.); if(c2.w>.3) gl_Position.z=c2.z/c2.w*gl_Position.w; // pulled to the viewer: hides hull intersections
   if(a<.003) gl_Position=vec4(2.,2.,2.,1.);
 }`;
 const FS = /* glsl */`
 uniform sampler2D uSmA,uSmB,uSpA,uSpB; uniform float uEmis;
-varying vec2 vQ; varying vec4 vCell; flat varying vec3 cR,cL,cT,cD,cF,cB; flat varying vec3 vFogS,vFogT; flat varying vec4 vCol; flat varying vec4 vMisc; varying vec2 vY;
+varying vec2 vQ; varying vec4 vCell; flat varying vec3 cR,cL,cT,cD,cF,cB; flat varying vec3 vFogS,vFogT; flat varying vec4 vCol; flat varying vec4 vMisc; varying vec2 vY; varying vec4 vDk; uniform vec4 uDeckBox;
 vec3 fire(float t){ t=max(t,0.); return vec3(1.,.22,.03)*(t*t*2.4)+vec3(1.,.58,.2)*pow(t,5.)*2.2; }  // soot black-body, dark red to yellow-white
 void main(){
   float kind=vMisc.x, heat=vMisc.y, ero=vMisc.w; vec3 emi=vec3(0.), lit=vec3(0.); float al=0.;
@@ -71,6 +72,7 @@ void main(){
   else { vec2 p=vQ; float r=length(vec2(p.x,(p.y-.25)*1.15)); float dome=smoothstep(.62,.58,r)*smoothstep(.2,.24,p.y+.05*cos(p.x*24.)); float ln=0.; for(int i=0;i<5;i++){ float x0=(float(i)-2.)*.26; float t=clamp((p.y+.95)/1.17,0.,1.); ln=max(ln,smoothstep(.035,.0,abs(p.x-x0*t))*step(p.y,.24)); }
     al=max(dome*.92,ln*.5); lit=(cT+cR+cL+cF+cB)*.4+cD*(.5+.4*p.x*p.x); }
   float soft=smoothstep(-.02,1.,vY.x/vY.y); if(vMisc.x>3.5) soft=1.;
+  if(vDk.w>.5){ vec3 q=vDk.xyz; float e=.35; soft*=1.-(1.-smoothstep(uDeckBox.x,uDeckBox.x+e,abs(q.x)))*smoothstep(uDeckBox.y-e,uDeckBox.y,q.z)*(1.-smoothstep(uDeckBox.z,uDeckBox.z+e,q.z))*(1.-smoothstep(5.8,6.5,q.y)); } // the bulwark keeps mist out of the bridge, else its sheets cut through the steel
   al*=vCol.a*soft; emi*=vCol.a*soft*uEmis; if(al+dot(emi,vec3(1.))<.0025) discard;
   vec3 c=lit*vCol.rgb*step(kind,3.5)+lit*step(5.5,kind)*vCol.rgb;
   gl_FragColor=vec4((c*al+emi)*vFogT+vFogS*al,al);

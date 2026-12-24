@@ -2,6 +2,7 @@
 import { TAU, DEG, KN, clamp, lerp } from '../core/math.js';
 import { SUB, TELEGRAPH } from '../core/constants.js';
 import { C, Surface, bezel, glass, needle, hub, plate, polar, text } from './draw.js';
+import { drawTubes, clickTubes } from './tubes.js';
 const KNOTS = [[0, 0], [20, .42], [50, .58], [100, .74], [180, .9], [250, 1]], A0 = -140 * DEG, A1 = 140 * DEG;
 const d2a = (d) => { d = clamp(d, 0, 250); for (let i = 1; i < KNOTS.length; i++) if (d <= KNOTS[i][0]) { const [a, p] = KNOTS[i - 1], [b, q] = KNOTS[i]; return lerp(A0, A1, lerp(p, q, (d - a) / (b - a))); } return A1; };
 const a2d = (a) => { const v = clamp((a - A0) / (A1 - A0)); for (let i = 1; i < KNOTS.length; i++) if (v <= KNOTS[i][1]) { const [a1, p] = KNOTS[i - 1], [b, q] = KNOTS[i]; return lerp(a1, b, (v - p) / (q - p)); } return 250; };
@@ -20,11 +21,17 @@ export class DepthGauge {
     for (let d = 0; d <= 250; d += d < 20 ? 1 : d < 50 ? 5 : 10) { const big = d <= 20 ? d % 5 === 0 : d === 50 || d === 100 || d === 150 || d === 200 || d === 250, a = d2a(d); g.strokeStyle = big ? C.ivory : 'rgba(233,223,196,.6)'; g.lineWidth = big ? 1.6 : .8; g.beginPath(); g.moveTo(...polar(c, c, r * .925, a)); g.lineTo(...polar(c, c, r * (big ? .82 : .87), a)); g.stroke(); if (big) text(g, String(d), ...polar(c, c, r * .69, a), Math.max(10, w * .07), { color: C.ivory }); }
     text(g, 'DEPTH', c, c - r * .36, Math.max(9.5, w * .058), { color: C.dim, ls: .14 }); text(g, 'METRES', c, c + r * .83, Math.max(8.5, w * .045), { color: C.dim, ls: .14 });
   }
-  draw(p, S) {
+  /** the cold water layer, after the boat has crossed it: a wavy mark, and a blue edge where the water is cold */
+  _cold(g, c, r, S, depth, end) {
+    const a = d2a(depth), b = d2a(Math.min(end, 250)); if (b <= a) return; g.strokeStyle = 'rgba(120,196,232,.5)'; g.lineWidth = r * .022; g.beginPath(); g.arc(c, c, r * .905, a - Math.PI / 2, b - Math.PI / 2); g.stroke();
+    for (const [k, col, lw] of [[0, 'rgba(0,0,0,.75)', 4.2], [0, '#a6e0f6', 1.9], [.05, 'rgba(0,0,0,.6)', 3], [.05, 'rgba(140,208,238,.8)', 1.2]]) { g.strokeStyle = col; g.lineWidth = Math.max(lw * .7, lw * S / 170); g.lineCap = 'round'; g.beginPath(); for (let i = 0; i <= 14; i++) { const q = i / 14, [x, y] = polar(c, c, r * lerp(.985, .77, q), a + k + Math.sin(q * TAU * 1.5) * .022); if (i) g.lineTo(x, y); else g.moveTo(x, y); } g.stroke(); } g.lineCap = 'butt';
+  }
+  draw(p, S, layer = null) {
     const s = this.s; s.size(S, S); const g = s.begin(), c = S / 2; s.blit(s.layer('face', 1, (q, w) => this._face(q, w))); const r = this.r;
+    if (layer?.known) this._cold(g, c, r, S, layer.depth, p.seaFloor);
     if (p.seaFloor < 250) { const a = d2a(p.seaFloor); g.strokeStyle = 'rgba(150,112,64,.9)'; g.lineWidth = r * .05; g.beginPath(); g.arc(c, c, r * .955, a - Math.PI / 2, A1 - Math.PI / 2); g.stroke(); g.strokeStyle = 'rgba(30,20,8,.7)'; g.lineWidth = 1; g.beginPath(); for (let b = a; b < A1; b += .06) { g.moveTo(...polar(c, c, r * .98, b)); g.lineTo(...polar(c, c, r * .93, b + .04)); } g.stroke(); g.strokeStyle = '#d9a866'; g.lineWidth = 1.8; g.beginPath(); g.moveTo(...polar(c, c, r * .985, a)); g.lineTo(...polar(c, c, r * .8, a)); g.stroke(); }
     const y = c + r * .46, bw = r * .62; g.fillStyle = '#050605'; g.strokeStyle = 'rgba(165,132,73,.7)'; g.lineWidth = 1; g.beginPath(); g.roundRect(c - bw / 2, y - r * .14, bw, r * .28, 2); g.fill(); g.stroke();
-    text(g, this.hover != null ? `▸ ${this.hover}` : String(Math.max(0, Math.round(p.depth))), c, y, r * .25, { color: this.hover != null ? C.brassHi : p.depth > SUB.testDepth ? C.red : C.ivory, ls: .04 });
+    text(g, this.hover != null ? `▸ ${this.hover}` : String(Math.max(0, Math.round(p.depth))), c, y, r * .25, { color: this.hover != null ? C.brassHi : p.depth > SUB.testDepth ? C.red : p.belowLayer ? '#b9e6f7' : C.ivory, ls: .04 });
     marker(g, c, r * .96, d2a(p.orderedDepth || 0), S * .045, C.brassHi); if (this.hover != null) marker(g, c, r * .96, d2a(this.hover), S * .035, '#fff3cf');
     needle(g, c, c, d2a(p.depth), r * .86, r * .2, S * .016, '#f3ead0'); hub(g, c, c, S * .04);
     s.blit(s.layer('glass', 1, (q, w) => glass(q, w / 2, w / 2, this.r)));
@@ -55,7 +62,7 @@ export class Telegraph {
   }
 }
 export class Panel { // tube lamps (or gun state), rudder, battery / air / hull / flooding
-  constructor() { this.s = new Surface('sk-panel', 'Torpedo tubes, rudder, battery, air, hull and flooding'); this.el = this.s.el; this.t = 0; }
+  constructor(onKind) { this.s = new Surface('sk-panel', 'Torpedo tubes, rudder, battery, air, hull and flooding'); this.el = this.s.el; this.t = 0; this.hits = []; if (onKind) clickTubes(this.el, this.hits, onKind); }
   draw(world, view, W, H, dt) {
     const s = this.s, p = world.player; s.size(W, H); this.t += dt; const g = s.begin(), u = W / 288, gun = view.mode === 'gun', blink = Math.sin(this.t * 7) > 0;
     s.blit(s.layer('bg', 1, (q, w, h) => { plate(q, 0, 0, w, h, 4); q.strokeStyle = 'rgba(190,156,92,.28)'; q.lineWidth = 1; q.beginPath(); q.moveTo(8 * u, 41 * u); q.lineTo(w - 8 * u, 41 * u); q.moveTo(104 * u, 48 * u); q.lineTo(104 * u, h - 8 * u); q.stroke(); }));
@@ -64,15 +71,7 @@ export class Panel { // tube lamps (or gun state), rudder, battery / air / hull 
       const q = p.gun, r = q.ready ?? 1, x0 = 104 * u, x1 = W - 14 * u; text(g, 'DECK GUN', 13 * u, y - 7 * u, F(11), { align: 'left', color: C.dim, ls: .1 }); text(g, r < 1 ? 'LOADING' : (q.lag || 0) > .03 ? 'TURNING' : 'READY', 13 * u, y + 7.5 * u, F(15), { align: 'left', color: r >= 1 ? C.radium : C.amber, ls: .05 });
       g.fillStyle = '#040504'; g.fillRect(x0, y - 4 * u, x1 - x0 - 58 * u, 8 * u); g.fillStyle = r >= 1 ? C.radium : C.amber; g.fillRect(x0 + 1, y - 4 * u + 1, (x1 - x0 - 58 * u - 2) * clamp(r), 8 * u - 2); text(g, String(q.ammo ?? 0), x1, y - 4 * u, F(20), { align: 'right', color: q.ammo > 10 ? C.ivory : C.red }); text(g, 'ROUNDS', x1, y + 11 * u, F(9), { align: 'right', color: C.dim, ls: .08 });
     } else {
-      const n = p.tubes.length, st = Math.min(27, 176 / Math.max(n, 1)) * u, r = Math.min(10.5 * u, st * .42); let x = 18 * u, was = null;
-      for (const t of p.tubes) {
-        if (was && was !== t.where) { g.strokeStyle = 'rgba(190,156,92,.6)'; g.lineWidth = 1; g.beginPath(); g.moveTo(x - st * .28, y - 11 * u); g.lineTo(x - st * .28, y + 11 * u); g.stroke(); x += st * .42; } was = t.where;
-        g.fillStyle = '#7a5f33'; g.beginPath(); g.arc(x, y, r + 1.6 * u, 0, TAU); g.fill(); g.fillStyle = '#0a0c0a'; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill();
-        if (t.state === 'ready') { const k = g.createRadialGradient(x - r * .2, y - r * .3, 0, x, y, r); k.addColorStop(0, '#e2ffd6'); k.addColorStop(.45, '#7fd487'); k.addColorStop(1, '#1e5a31'); g.fillStyle = k; g.beginPath(); g.arc(x, y, r * .9, 0, TAU); g.fill(); }
-        else if (t.state === 'loading') { g.strokeStyle = C.amber; g.lineWidth = r * .34; g.beginPath(); g.arc(x, y, r * .72, -Math.PI / 2, -Math.PI / 2 + TAU * clamp(t.progress)); g.stroke(); }
-        text(g, String(t.id), x, y, F(11), { color: t.state === 'ready' ? '#0b2413' : C.dim }); x += st;
-      }
-      text(g, `SALVO ${p.salvo ?? 1}`, W - 13 * u, y - 7 * u, F(12.5), { align: 'right', color: C.ivory, ls: .06 }); text(g, `SPARE ${p.torpedoes ?? 0}`, W - 13 * u, y + 8 * u, F(12.5), { align: 'right', color: p.torpedoes ? C.dim : C.red, ls: .06 });
+      drawTubes(g, p, u, W, y, F, this.hits);
     }
     // rudder
     const rx = 54 * u, ry = 84 * u, rr = 32 * u, rA = clamp(p.rudder || 0, -1, 1) * 35 * DEG * 1.5; text(g, 'RUDDER', rx, 53 * u, F(9.5), { color: C.dim, ls: .12 }); g.lineWidth = 1;
